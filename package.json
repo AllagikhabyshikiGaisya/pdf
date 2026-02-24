@@ -1,0 +1,145 @@
+{
+  "name": "pdf-merger-electron",
+  "version": "2.1.9",
+  "description": "Local PDF + Image merger (Electron) - modern UI, optimized binary transfer",
+  "main": "main.js",
+  "author": {
+    "name": "Utsav Adhikari",
+    "email": "utsavadhikari452@gmail.com"
+  },
+  "license": "MIT",
+  "homepage": "https://github.com/AllagikhabyshikiGaisya/PDF-merger#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/AllagikhabyshikiGaisya/PDF-merger.git"
+  },
+  "bugs": {
+    "url": "https://github.com/AllagikhabyshikiGaisya/PDF-merger/issues"
+  },
+  "keywords": [
+    "pdf",
+    "merger",
+    "electron",
+    "pdf-lib",
+    "japanese",
+    "local"
+  ],
+  "scripts": {
+    "start": "electron .",
+    "dev": "node dev-server.js",
+    "dev-simple": "electron . --enable-logging",
+    "package-win": "npx electron-packager . PDFMerger --platform=win32 --arch=ia32,x64 --out=dist --overwrite",
+    "build": "electron-builder --win --x64",
+    "build:dir": "electron-builder --win --x64 --dir",
+    "build:portable": "electron-builder --win portable",
+    "build:installer": "electron-builder --win nsis",
+    "build:all": "electron-builder --win --x64",
+    "publish": "electron-builder --win --x64 --publish always",
+    "clean": "rimraf dist build/win-unpacked"
+  },
+  "build": {
+    "appId": "com.utsavadhikari.pdfmerger",
+    "productName": "PDF-Merger",
+    "copyright": "Copyright © 2025 Utsav Adhikari",
+    "compression": "maximum",
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "files": [
+      "**/*",
+      "!**/{.git,.github,.DS_Store,.vscode,dist,build}/**/*",
+      "!README.md",
+      "!build-portable.js",
+      "!generate-icons.js",
+      "!.gitignore",
+      "node_modules/**/*",
+      "!node_modules/*/{CHANGELOG.md,README.md,README,readme.md,readme}",
+      "!node_modules/*/{test,__tests__,tests,powered-test,example,examples}",
+      "!node_modules/*.d.ts",
+      "!node_modules/.bin"
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "build/icon.ico",
+      "artifactName": "${productName}-${version}-${arch}.${ext}",
+      "verifyUpdateCodeSignature": false,
+      "signAndEditExecutable": false,
+      "publish": [
+        {
+          "provider": "github",
+          "owner": "AllagikhabyshikiGaisya",
+          "repo": "PDF-merger",
+          "releaseType": "release",
+          "publishAutoUpdate": true
+        }
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowElevation": true,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "PDF Merger",
+      "installerIcon": "build/icon.ico",
+      "uninstallerIcon": "build/icon.ico",
+      "installerHeaderIcon": "build/icon.ico",
+      "deleteAppDataOnUninstall": false,
+      "runAfterFinish": true,
+      "menuCategory": true,
+      "include": "build/installer.nsh",
+      "perMachine": false,
+      "artifactName": "${productName}-Setup-${version}.${ext}",
+      "license": "LICENSE.txt",
+      "installerLanguages": [
+        "en",
+        "ja"
+      ],
+      "warningsAsErrors": false,
+      "unicode": true,
+      "guid": "com.utsavadhikari.pdfmerger",
+      "differentialPackage": true
+    },
+    "portable": {
+      "artifactName": "${productName}-Portable-${version}.${ext}"
+    },
+    "publish": {
+      "provider": "github",
+      "owner": "AllagikhabyshikiGaisya",
+      "repo": "PDF-merger",
+      "releaseType": "release"
+    }
+  },
+  "dependencies": {
+    "electron-log": "^5.4.3",
+    "electron-updater": "^6.6.2",
+    "pdf-lib": "^1.17.1",
+    "pdfjs-dist": "^5.4.394"
+  },
+  "devDependencies": {
+    "archiver": "^7.0.1",
+    "browser-sync": "^3.0.4",
+    "chokidar": "^5.0.0",
+    "concurrently": "^9.2.1",
+    "electron": "^39.2.6",
+    "electron-builder": "^26.0.12",
+    "electron-packager": "^17.1.0",
+    "electron-reload": "^2.0.0-alpha.1",
+    "nodemon": "^3.1.11",
+    "reload": "^3.4.2"
+  }
+}

@@ -1,0 +1,938 @@
+/* PDF Organizer Styles - Part 1: Base & Layout */
+
+:root {
+  --organizer-primary: #e9510b;
+  --organizer-primary-light: rgba(186, 39, 74, 0.1);
+  --organizer-primary-hover: #ee8c0c;
+  --organizer-accent: #d84267;
+  --cream: #fffef7;
+  --light-grey: #f5f5f5;
+  --dark: #1a1a1a;
+  --white: #ffffff;
+  --success: #10b981;
+  --danger: #ff5c5c;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  padding: 0;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+}
+
+.pdf-organizer-container {
+  width: 100%;
+  min-height: 100vh;
+  height: 100vh;
+  background: var(--cream);
+  position: relative;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+/* ========== STAGE MANAGEMENT ========== */
+.stage {
+  display: none;
+  animation: fadeIn 0.3s ease-out;
+  flex: 1;
+  overflow: hidden;
+}
+
+.stage.active {
+  display: flex;
+  flex-direction: column;
+}
+
+@keyframes fadeIn {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+/* ========== HEADERS ========== */
+.upload-header,
+.organize-header {
+  padding: 20px 40px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  position: relative;
+}
+
+.back-btn {
+  position: absolute;
+  left: 40px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 18px;
+  background: transparent;
+  border: 1px solid #e5e5e5;
+  border-radius: 8px;
+  color: var(--dark);
+  cursor: pointer;
+  font-size: 14px;
+  transition: all 0.2s;
+}
+
+.back-btn:hover {
+  background: var(--light-grey);
+  border-color: var(--organizer-primary);
+}
+
+.upload-header h1,
+.organize-header h1 {
+  font-size: 24px;
+  font-weight: 600;
+  color: var(--dark);
+  margin: 0;
+}
+
+/* ========== UPLOAD STAGE ========== */
+.upload-area {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 60px 40px;
+  margin: 40px;
+  background: var(--white);
+  border: 3px dashed var(--organizer-primary);
+  border-radius: 16px;
+  transition: all 0.3s;
+  cursor: pointer;
+}
+
+.upload-area.drag-over {
+  background: var(--organizer-primary-light);
+  border-color: var(--organizer-primary-hover);
+  transform: scale(1.02);
+}
+
+.upload-icon {
+  color: var(--organizer-primary);
+  margin-bottom: 20px;
+  animation: float 3s ease-in-out infinite;
+}
+
+@keyframes float {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-10px);
+  }
+}
+
+.upload-area h2 {
+  font-size: 22px;
+  font-weight: 600;
+  color: var(--dark);
+  margin: 0 0 10px 0;
+}
+
+.upload-area p {
+  font-size: 14px;
+  color: #666;
+  margin: 10px 0;
+}
+
+.upload-btn {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 28px;
+  background: var(--organizer-primary);
+  color: var(--white);
+  border: none;
+  border-radius: 10px;
+  font-size: 15px;
+  font-weight: 600;
+  cursor: pointer;
+  margin-top: 20px;
+  transition: all 0.2s;
+  box-shadow: 0 2px 8px rgba(186, 39, 74, 0.3);
+}
+
+.upload-btn:hover {
+  background: var(--organizer-primary-hover);
+  transform: translateY(-2px);
+  box-shadow: 0 4px 12px rgba(186, 39, 74, 0.4);
+}
+
+.upload-hint {
+  font-size: 13px;
+  color: #999;
+  margin-top: 20px;
+}
+
+/* ========== ORGANIZE STAGE ========== */
+.organize-layout {
+  display: flex;
+  flex: 1;
+  overflow: hidden;
+}
+
+/* Control Panel (Left) */
+.control-panel {
+  width: 320px;
+  background: var(--white);
+  border-right: 1px solid #e5e5e5;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 24px;
+  box-shadow: 2px 0 8px rgba(0, 0, 0, 0.05);
+  overflow-y: auto;
+}
+
+.control-section {
+  border-bottom: 2px solid #e5e5e5;
+  padding-bottom: 16px;
+}
+
+.control-section:last-child {
+  border-bottom: none;
+}
+
+.control-section h3 {
+  font-size: 13px;
+  font-weight: 700;
+  color: #666;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  margin: 0 0 12px 0;
+}
+
+.info-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.info-item {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 10px 12px;
+  background: var(--light-grey);
+  border-radius: 8px;
+  font-size: 13px;
+}
+
+.info-label {
+  color: #666;
+  font-weight: 500;
+}
+
+.info-value {
+  color: var(--dark);
+  font-weight: 600;
+}
+
+.sort-buttons,
+.action-buttons {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.control-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 12px 20px;
+  border: 2px solid #e5e5e5;
+  border-radius: 10px;
+  background: var(--white);
+  color: var(--dark);
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.2s;
+}
+
+.control-btn:hover {
+  border-color: var(--organizer-primary);
+  background: var(--organizer-primary-light);
+  transform: translateY(-2px);
+}
+
+.add-btn:hover {
+  border-color: var(--organizer-primary);
+  color: var(--organizer-primary);
+}
+
+.danger-btn:hover {
+  border-color: var(--danger);
+  color: var(--danger);
+}
+
+.info-box {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px;
+  background: var(--organizer-primary-light);
+  border: 1px solid var(--organizer-primary);
+  border-radius: 8px;
+  font-size: 12px;
+  color: var(--dark);
+  line-height: 1.5;
+}
+
+.info-box svg {
+  flex-shrink: 0;
+  color: var(--organizer-primary);
+  margin-top: 2px;
+}
+
+.save-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 14px 20px;
+  background: var(--organizer-primary);
+  color: var(--white);
+  border: none;
+  border-radius: 10px;
+  font-size: 15px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.2s;
+  box-shadow: 0 3px 10px rgba(186, 39, 74, 0.3);
+  margin-top: auto;
+}
+
+.save-btn:hover:not(:disabled) {
+  background: var(--organizer-primary-hover);
+  transform: translateY(-2px);
+  box-shadow: 0 5px 14px rgba(186, 39, 74, 0.4);
+}
+
+.save-btn:disabled {
+  background: #ccc;
+  color: #999;
+  cursor: not-allowed;
+  transform: none;
+  box-shadow: none;
+} /* PDF Organizer Styles - Part 2: PDF Grid & Page Cards */
+
+/* ========== PDF GRID ========== */
+.pdf-grid-container {
+  flex: 1;
+  background: var(--cream);
+  padding: 30px;
+  overflow-y: auto;
+}
+
+.pdf-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  gap: 20px;
+  align-items: start;
+  max-width: 100%;
+}
+
+/* Force 4 columns on larger screens */
+@media (min-width: 1200px) {
+  .pdf-grid {
+    grid-template-columns: repeat(4, 1fr);
+  }
+}
+
+@media (min-width: 900px) and (max-width: 1199px) {
+  .pdf-grid {
+    grid-template-columns: repeat(3, 1fr);
+  }
+}
+
+/* Single PDF - Center it */
+.pdf-grid.single-pdf {
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+}
+
+/* ========== PAGE CARDS ========== */
+.page-card {
+  position: relative;
+  background: var(--white);
+  border-radius: 12px;
+  padding: 12px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08);
+  transition: all 0.3s;
+  max-width: 280px;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.page-card:hover {
+  transform: translateY(-4px);
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.12);
+}
+
+.page-card:hover .insert-btn-left,
+.page-card:hover .insert-btn-right {
+  opacity: 1;
+}
+
+.page-card.dragging {
+  opacity: 0.5;
+  transform: scale(0.95);
+}
+
+.page-card.drag-over {
+  border: 3px solid var(--organizer-primary);
+  background: var(--organizer-primary-light);
+}
+
+/* ========== PAGE THUMBNAIL ========== */
+.page-thumbnail {
+  width: 100%;
+  aspect-ratio: 0.707;
+  background: var(--light-grey);
+  border-radius: 8px;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  position: relative;
+  flex: 1;
+}
+
+.page-thumbnail canvas {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.page-thumbnail.loading {
+  background: var(--light-grey);
+  position: relative;
+  overflow: hidden;
+}
+
+.page-thumbnail.loading::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: -100%;
+  width: 100%;
+  height: 100%;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(255, 255, 255, 0.4) 50%,
+    transparent 100%
+  );
+  animation: shimmerSweep 2s infinite;
+  will-change: transform;
+}
+
+@keyframes shimmerSweep {
+  0% {
+    transform: translateX(0);
+  }
+  100% {
+    transform: translateX(300%);
+  }
+}
+
+/* ========== PAGE INFO ========== */
+.page-info {
+  position: absolute;
+  bottom: 8px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  width: calc(100% - 16px);
+}
+
+.page-number {
+  font-weight: 600;
+  font-size: 14px;
+  color: var(--dark);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+}
+
+.page-badge {
+  color: var(--organizer-primary);
+  padding: 6px 16px;
+  border-radius: 12px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+/* ========== REMOVE BUTTON ========== */
+.page-remove {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  width: 28px;
+  height: 28px;
+  border: none;
+  background: var(--danger);
+  color: white;
+  border-radius: 50%;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: all 0.25s;
+  font-size: 16px;
+  font-weight: 600;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.15);
+  z-index: 5;
+}
+
+.page-remove:hover {
+  background: #d95a2d;
+  transform: scale(1.15);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.25);
+}
+
+/* ========== INSERT BUTTONS ========== */
+.insert-btn-left,
+.insert-btn-right {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 28px;
+  height: 28px;
+  background: var(--organizer-primary);
+  color: white;
+  border: 2px solid white;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  opacity: 0;
+  pointer-events: none;
+  transition: all 0.25s cubic-bezier(0.4, 0, 0.2, 1);
+  z-index: 10;
+  font-size: 18px;
+  font-weight: bold;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.2);
+}
+
+.page-card:hover .insert-btn-left,
+.page-card:hover .insert-btn-right {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.insert-btn-left {
+  left: 4px;
+}
+
+.insert-btn-right {
+  right: 4px;
+}
+
+.insert-btn-left:hover,
+.insert-btn-right:hover {
+  background: var(--organizer-accent);
+  transform: translateY(-50%) scale(1.1);
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.3);
+}
+
+/* ========== PERFORMANCE OPTIMIZATIONS ========== */
+.page-card {
+  will-change: auto;
+  contain: layout style paint;
+}
+
+.page-thumbnail canvas {
+  image-rendering: -webkit-optimize-contrast;
+  image-rendering: crisp-edges;
+}
+
+/* ========== SCROLLBAR STYLING ========== */
+.control-panel::-webkit-scrollbar,
+.pdf-grid-container::-webkit-scrollbar {
+  width: 8px;
+}
+
+.control-panel::-webkit-scrollbar-track,
+.pdf-grid-container::-webkit-scrollbar-track {
+  background: var(--light-grey);
+}
+
+.control-panel::-webkit-scrollbar-thumb,
+.pdf-grid-container::-webkit-scrollbar-thumb {
+  background: #ccc;
+  border-radius: 4px;
+}
+
+.control-panel::-webkit-scrollbar-thumb:hover,
+.pdf-grid-container::-webkit-scrollbar-thumb:hover {
+  background: #999;
+}
+
+/* ========== RESPONSIVE DESIGN ========== */
+@media (max-width: 1024px) {
+  .organize-layout {
+    flex-direction: column;
+  }
+
+  .control-panel {
+    width: 100%;
+    border-right: none;
+    border-bottom: 1px solid #e5e5e5;
+    max-height: 300px;
+  }
+
+  .pdf-grid {
+    grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+    gap: 16px;
+  }
+}
+
+@media (max-width: 768px) {
+  .upload-header,
+  .organize-header {
+    padding: 16px 20px;
+  }
+
+  .back-btn {
+    left: 20px;
+  }
+
+  .upload-area {
+    padding: 40px 20px;
+    margin: 20px;
+  }
+
+  .pdf-grid-container {
+    padding: 20px;
+  }
+
+  .pdf-grid {
+    grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+    gap: 12px;
+  }
+}
+/* PDF Organizer Styles - Part 3: Modals & Loading */
+
+/* ========== INSERT MODAL ========== */
+.insert-modal {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background: rgba(0, 0, 0, 0.6);
+  backdrop-filter: blur(4px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 10000;
+  animation: fadeIn 0.2s ease-out;
+}
+
+.insert-modal-content {
+  background: white;
+  border-radius: 16px;
+  padding: 32px;
+  max-width: 400px;
+  width: 90%;
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.3);
+  animation: slideUp 0.3s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+@keyframes slideUp {
+  from {
+    opacity: 0;
+    transform: translateY(30px) scale(0.95);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.insert-modal-title {
+  margin: 0 0 24px 0;
+  font-size: 20px;
+  font-weight: 600;
+  color: var(--dark);
+  text-align: center;
+}
+
+.insert-modal-buttons {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.insert-option-btn {
+  padding: 16px 20px;
+  font-size: 15px;
+  justify-content: flex-start;
+  background: var(--light-grey);
+  border: 2px solid #e5e5e5;
+}
+
+.insert-option-btn:hover {
+  background: var(--organizer-primary);
+  color: white;
+  border-color: var(--organizer-primary);
+  transform: translateY(-2px);
+  box-shadow: 0 4px 12px rgba(186, 39, 74, 0.3);
+}
+
+.insert-option-btn svg {
+  flex-shrink: 0;
+}
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 10px 16px;
+  border-radius: 8px;
+  font-size: 14px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: all 0.25s;
+  border: 1px solid #e5e5e5;
+  background: white;
+  color: var(--dark);
+  width: 100%;
+}
+
+.btn:hover:not(:disabled) {
+  background: var(--light-grey);
+  border-color: var(--organizer-primary);
+  transform: translateY(-1px);
+}
+
+.btn.small {
+  padding: 6px 12px;
+  font-size: 12px;
+}
+
+/* ========== SUCCESS MODAL ========== */
+.success-modal {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background: rgba(26, 26, 26, 0.9);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 10001;
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 0.3s ease, visibility 0.3s ease;
+  pointer-events: none;
+}
+
+.success-modal.active {
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+}
+
+.success-content {
+  background: var(--white);
+  padding: 50px;
+  border-radius: 16px;
+  text-align: center;
+  max-width: 550px;
+  box-shadow: 0 10px 40px rgba(0, 0, 0, 0.3);
+  animation: scaleIn 0.4s ease-out;
+}
+
+@keyframes scaleIn {
+  from {
+    opacity: 0;
+    transform: scale(0.8);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+.success-icon {
+  color: var(--success);
+  margin-bottom: 20px;
+}
+
+.success-content h2 {
+  font-size: 24px;
+  font-weight: 700;
+  color: var(--dark);
+  margin: 0 0 10px 0;
+}
+
+.success-content p {
+  font-size: 16px;
+  color: #666;
+  margin: 0 0 24px 0;
+}
+
+.success-path {
+  background: var(--light-grey);
+  padding: 12px 16px;
+  border-radius: 8px;
+  font-size: 13px;
+  color: #666;
+  word-break: break-all;
+  margin-bottom: 30px;
+  border-left: 3px solid var(--organizer-primary);
+}
+
+.success-actions {
+  display: flex;
+  gap: 12px;
+  justify-content: center;
+}
+
+.success-btn {
+  padding: 12px 24px;
+  border: none;
+  border-radius: 10px;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.2s;
+}
+
+.success-btn.primary {
+  background: var(--organizer-primary);
+  color: var(--white);
+}
+
+.success-btn.primary:hover {
+  background: var(--organizer-primary-hover);
+  transform: translateY(-2px);
+}
+
+.success-btn.secondary {
+  background: var(--light-grey);
+  color: var(--dark);
+}
+
+.success-btn.secondary:hover {
+  background: #e5e5e5;
+}
+
+/* ========== LOADING OVERLAY ========== */
+.loading-overlay {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background: rgba(0, 0, 0, 0.75);
+  backdrop-filter: blur(4px);
+  z-index: 10000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  animation: fadeIn 0.3s ease-in;
+}
+
+.loading-spinner {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 20px;
+}
+
+.taichi-spinner {
+  width: 80px;
+  height: 80px;
+  border-radius: 50%;
+  background: linear-gradient(to right, #000 50%, #fff 50%);
+  position: relative;
+  animation: spin 1.2s linear infinite;
+}
+
+.taichi-spinner::before,
+.taichi-spinner::after {
+  content: "";
+  position: absolute;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  top: 50%;
+  left: 50%;
+}
+
+.taichi-spinner::before {
+  background: #fff;
+  transform: translate(-50%, -100%);
+  box-shadow: 0 0 0 2px #000 inset;
+}
+
+.taichi-spinner::after {
+  background: #000;
+  transform: translate(-50%, 0%);
+  box-shadow: 0 0 0 2px #fff inset;
+}
+
+@keyframes spin {
+  0% {
+    transform: rotate(0deg);
+  }
+  100% {
+    transform: rotate(360deg);
+  }
+}
+
+.loading-text {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  color: #fff;
+  font-weight: 600;
+  font-size: 16px;
+  text-align: center;
+}
+
+.loading-count {
+  font-size: 24px;
+  color: var(--organizer-primary);
+}
+
+/* ========== RESPONSIVE MODALS ========== */
+@media (max-width: 768px) {
+  .success-content {
+    margin: 20px;
+    padding: 30px;
+  }
+
+  .insert-modal-content {
+    width: 95%;
+    padding: 24px;
+  }
+}
