@@ -1,6 +1,6 @@
 {
   "name": "pdf-merger-electron",
-  "version": "2.1.9",
+  "version": "2.2.0",
   "description": "Local PDF + Image merger (Electron) - modern UI, optimized binary transfer",
   "main": "main.js",
   "author": {
