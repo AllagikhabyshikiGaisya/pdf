@@ -1,0 +1,164 @@
+{
+  "inputPath": "C:/Users/ALLAGI250579S/Downloads/TestPdf1(images and files mixed).pdf",
+  "outputFile": "C:\\Utsav Test project\\pdfmerger\\PDF merger\\test-output-TestPdf1.pdf",
+  "elapsedMs": 200890,
+  "sourceSize": 57313640,
+  "outputSize": 8094964,
+  "reductionPct": 85.8760253231168,
+  "stats": {
+    "sourceSize": 57313640,
+    "outputSize": 8094964,
+    "reduction": 85.8760253231168,
+    "elapsedMs": 200890,
+    "phaseTimes": {
+      "analysisMs": 782.5142,
+      "normalizeMs": 0.0036,
+      "free-winsMs": 4019.8394,
+      "fontsMs": 585.0442,
+      "imagesMs": 143726.5442,
+      "dedupeMs": 1114.0357,
+      "streamsMs": 48735.6542,
+      "writerMs": 1817.9957,
+      "validateMs": 687.7219
+    },
+    "compressionProfile": {
+      "enabled": false,
+      "singleImagePageRatio": 0.514792899408284,
+      "pagesWithImagesRatio": 0.9053254437869822,
+      "pageCount": 169,
+      "fontCount": 122
+    },
+    "inventory": {
+      "pageCount": 169,
+      "objectCount": 2223,
+      "images": 265,
+      "fonts": 122,
+      "contentStreams": 169,
+      "metadataRefs": 1,
+      "thumbnailRefs": 0,
+      "safetyFlags": {
+        "hasDigitalSignatures": false,
+        "hasAcroFormFields": false,
+        "hasEncryption": false,
+        "hasIncrementalUpdates": false
+      },
+      "deadObjects": 1,
+      "totals": {
+        "image": 55531098,
+        "font": 130405,
+        "content-stream": 399264,
+        "metadata": 453,
+        "other": 1164484
+      }
+    },
+    "phases": {
+      "cleaner": {
+        "metadataRemoved": 1,
+        "thumbnailsRemoved": 0,
+        "deadObjectsRemoved": 0,
+        "bytesFreedEstimate": 163,
+        "normalizedContentStreams": 818,
+        "emptyStructuresRemoved": 8,
+        "nearDuplicateImageRewrites": 0
+      },
+      "images": {
+        "attempted": 265,
+        "recompressed": 153,
+        "skipped": 39,
+        "dedupedBeforeEncode": 73,
+        "bytesBefore": 55076227,
+        "bytesAfter": 6200873,
+        "warnings": [],
+        "classCounts": {
+          "BILEVEL": 0,
+          "SCANNED_TEXT": 111,
+          "HALFTONE_PHOTO": 1,
+          "PHOTO": 0,
+          "SYNTHETIC": 41,
+          "UNKNOWN": 0
+        },
+        "timings": {
+          "xxhashInitMs": 0.0075,
+          "prepAndHashMs": 15167.666300000014,
+          "firstDispatchLagMs": 472.0361,
+          "workerDrainMs": 140608.3885,
+          "totalMs": 143602.3837,
+          "dispatchedTasks": 192,
+          "dispatchConcurrency": 4,
+          "skippedPreEncodeDedupe": false
+        }
+      },
+      "fonts": {
+        "scanned": 122,
+        "alreadySubset": 12,
+        "subsetApplied": 0,
+        "skipped": 110,
+        "skippedComposite": 106,
+        "skippedByFormSafety": 0,
+        "skippedBySignatureSafety": 0,
+        "skippedByOptions": 0,
+        "bytesBefore": 0,
+        "bytesAfter": 0,
+        "toUnicodeUpdated": 0,
+        "widthsUpdated": 0,
+        "warnings": []
+      },
+      "dedupe": {
+        "duplicatesRemoved": 172,
+        "bytesFreedEstimate": 33791,
+        "imageDuplicatesRemoved": 0,
+        "fontDuplicatesRemoved": 0,
+        "otherDuplicatesRemoved": 172,
+        "nearDuplicates": {
+          "nearDuplicateGroups": 0,
+          "nearDuplicateRewrites": 0
+        }
+      },
+      "streams": {
+        "attempted": 673,
+        "recompressed": 209,
+        "skipped": 464,
+        "bytesBefore": 924098,
+        "bytesAfter": 875688,
+        "zopfliUsed": true,
+        "warnings": []
+      }
+    },
+    "validation": {
+      "checks": {
+        "pageCountMatch": true,
+        "imageRefsResolvable": true,
+        "fontRefsResolvable": true,
+        "trailerRootPresent": true,
+        "outputSmaller": true,
+        "textExtractionRegressed": false,
+        "renderSpotCheckRan": false,
+        "renderSpotCheckPassed": null
+      },
+      "warnings": [
+        "deep-validation-disabled"
+      ],
+      "structural": {
+        "checks": {
+          "pageCountMatch": true,
+          "imageRefsResolvable": true,
+          "fontRefsResolvable": true,
+          "trailerRootPresent": true,
+          "outputSmaller": true
+        },
+        "warnings": [],
+        "criticalErrors": []
+      },
+      "deep": {
+        "checks": {
+          "textExtractionRegressed": false,
+          "renderSpotCheckRan": false,
+          "renderSpotCheckPassed": null
+        },
+        "warnings": [
+          "deep-validation-disabled"
+        ]
+      }
+    }
+  }
+}

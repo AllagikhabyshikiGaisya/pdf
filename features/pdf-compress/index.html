@@ -115,23 +115,14 @@
                   <input
                     type="radio"
                     name="compressionLevel"
-                    value="standard"
+                    value="maximum"
                     checked
                   />
-                  <div class="level-content">
-                    <span class="level-title" id="standardLevelTextPanel"
-                      >標準 (推奨)</span
-                    >
-                    <span class="level-desc">高速・バランス型</span>
-                  </div>
-                </label>
-                <label class="level-option-panel">
-                  <input type="radio" name="compressionLevel" value="maximum" />
                   <div class="level-content">
                     <span class="level-title" id="maximumLevelTextPanel"
                       >最大圧縮</span
                     >
-                    <span class="level-desc">処理時間が長い</span>
+                    <span class="level-desc">Node native (sharp + zlib)</span>
                   </div>
                 </label>
               </div>
@@ -300,6 +291,7 @@
           <div class="progress-stats">
             <span id="progressPercent">0%</span>
             <span id="progressDetail">準備中...</span>
+            <span id="progressTiming">経過: 0:00 | 残り: --</span>
           </div>
           <div class="progress-info">
             <div class="progress-info-item">
@@ -364,3 +356,6 @@
     </div>
   </body>
 </html>
+
+
+

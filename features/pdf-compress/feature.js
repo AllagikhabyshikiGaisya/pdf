@@ -10,25 +10,24 @@ const MIN_TARGET_REDUCTION = 40;
 
 // Compression settings - adaptive quality/size tradeoff
 const COMPRESSION_SETTINGS = {
-  standard: {
-    description: "Standard (40% target reduction)",
-    targetReduction: MIN_TARGET_REDUCTION,
-    profiles: [
-      { jpegQuality: 0.9, renderScale: 2.0 },
-      { jpegQuality: 0.84, renderScale: 1.75 },
-      { jpegQuality: 0.78, renderScale: 1.5 },
-      { jpegQuality: 0.72, renderScale: 1.35 },
-    ],
-  },
   maximum: {
-    description: "Maximum (40%+ target reduction)",
+    description: "Maximum (Node-native compression)",
     targetReduction: MIN_TARGET_REDUCTION,
-    profiles: [
-      { jpegQuality: 0.86, renderScale: 1.8 },
-      { jpegQuality: 0.76, renderScale: 1.45 },
-      { jpegQuality: 0.68, renderScale: 1.3 },
-      { jpegQuality: 0.62, renderScale: 1.15 },
-    ],
+    targetDpi: 150,
+    maxQualityLoss: 0.1,
+    imageConcurrency: undefined,
+    zlibLevel: 9,
+    objectsPerTick: 160,
+    jpegQualitySteps: [88, 85, 82, 78, 74, 70, 66],
+    minAdaptiveDpi: 72,
+    dpiSearchTolerance: 6,
+    useZopfli: true,
+    zopfliIterations: 5,
+    maxImageDimension: 4000,
+    maxDispatchTasks: 500,
+    maxWorkerTaskMs: 8000,
+    skipSmallImageBytes: 1500,
+    skipWellCompressedJpegRatio: 0,
   },
 };
 
@@ -38,7 +37,17 @@ let state = {
   currentLang: "ja",
   processing: false,
   compressionMode: "merge",
-  compressionLevel: "standard",
+  compressionLevel: "maximum",
+  progressStartedAt: 0,
+  progressElements: null,
+  progressRenderMeta: {
+    ts: 0,
+    percent: -1,
+    detail: "",
+    originalSize: -1,
+    compressedSize: -1,
+    reduction: -1,
+  },
 };
 
 // Language translations
@@ -71,6 +80,8 @@ const LANG = {
     compressBtn: "圧縮を開始",
     progressTitle: "圧縮中...",
     progressDetail: "準備中...",
+    elapsedLabel: "経過",
+    etaLabel: "残り",
     originalSize: "元のサイズ:",
     compressedSize: "圧縮後:",
     reduction: "削減率:",
@@ -87,6 +98,7 @@ const LANG = {
     loadingFiles: "ファイルを読み込み中...",
     mergingFiles: "ファイルを結合中...",
     compressingFiles: "圧縮中...",
+    savingFiles: "保存中...",
     errorSinglePdfSeparate: "1つのPDFでは個別圧縮は選択できません",
   },
   en: {
@@ -117,6 +129,8 @@ const LANG = {
     compressBtn: "Start Compression",
     progressTitle: "Compressing...",
     progressDetail: "Preparing...",
+    elapsedLabel: "Elapsed",
+    etaLabel: "ETA",
     originalSize: "Original Size:",
     compressedSize: "Compressed:",
     reduction: "Reduction:",
@@ -133,6 +147,7 @@ const LANG = {
     loadingFiles: "Loading files...",
     mergingFiles: "Merging files...",
     compressingFiles: "Compressing...",
+    savingFiles: "Saving...",
     errorSinglePdfSeparate: "Cannot compress separately with only one PDF",
   },
 };
@@ -149,7 +164,7 @@ export async function init(container, params = {}) {
     state.pdfFiles = [];
     state.processing = false;
     state.compressionMode = "merge";
-    state.compressionLevel = "standard";
+    state.compressionLevel = "maximum";
 
     applyLanguage();
     setupEventListeners();
@@ -160,7 +175,7 @@ export async function init(container, params = {}) {
         state.currentLang = lang;
         applyLanguage();
       },
-      "pdf-compress"
+      "pdf-compress",
     );
 
     console.log("✅ PDF Compress feature initialized");
@@ -221,6 +236,7 @@ function applyLanguage() {
     maximumLevelTextPanel: L.maximumLevel,
     compressBtnTextPanel: L.compressBtn,
     progressTitle: L.progressTitle,
+    progressDetail: L.progressDetail,
     originalSizeLabel: L.originalSize,
     compressedSizeLabel: L.compressedSize,
     reductionLabel: L.reduction,
@@ -237,6 +253,11 @@ function applyLanguage() {
     const el = document.getElementById(id);
     if (el) el.textContent = text;
   });
+
+  const progressTiming = document.getElementById("progressTiming");
+  if (progressTiming) {
+    progressTiming.textContent = buildProgressTimingText(0, null);
+  }
 }
 
 /**
@@ -347,8 +368,8 @@ function updateSizeInfo() {
 
   console.log(
     `📊 Total size: ${utils.formatFileSize(totalBytes)} (${percentage.toFixed(
-      1
-    )}%)`
+      1,
+    )}%)`,
   );
 }
 
@@ -358,13 +379,13 @@ function updateSizeInfo() {
 function validateCompressionMode() {
   const L = LANG[state.currentLang];
   const separateRadio = document.querySelector(
-    'input[name="compressMode"][value="separate"]'
+    'input[name="compressMode"][value="separate"]',
   );
 
   if (state.pdfFiles.length === 1 && state.compressionMode === "separate") {
     state.compressionMode = "merge";
     const mergeRadio = document.querySelector(
-      'input[name="compressMode"][value="merge"]'
+      'input[name="compressMode"][value="merge"]',
     );
     if (mergeRadio) mergeRadio.checked = true;
     utils.showToast(L.errorSinglePdfSeparate, "warning");
@@ -457,14 +478,17 @@ function setupEventListeners() {
   });
 
   const levelRadios = document.querySelectorAll(
-    'input[name="compressionLevel"]'
+    'input[name="compressionLevel"]',
   );
   levelRadios.forEach((radio) => {
     radio.addEventListener("change", (e) => {
-      state.compressionLevel = e.target.value;
-      const settings = COMPRESSION_SETTINGS[e.target.value];
+      const selectedLevel = e.target.value;
+      state.compressionLevel = COMPRESSION_SETTINGS[selectedLevel]
+        ? selectedLevel
+        : "maximum";
+      const settings = COMPRESSION_SETTINGS[state.compressionLevel];
       console.log(
-        `📝 Compression level: ${state.compressionLevel} (${settings.description})`
+        `📝 Compression level: ${state.compressionLevel} (${settings.description})`,
       );
     });
   });
@@ -506,6 +530,16 @@ async function handleFiles(files) {
 
   const validFiles = [];
   for (const file of fileArray) {
+    const resolvedPath =
+      (typeof file.path === "string" && file.path) ||
+      (typeof window.electronAPI?.getPathForFile === "function"
+        ? window.electronAPI.getPathForFile(file)
+        : "");
+
+    if (!resolvedPath || typeof resolvedPath !== "string") {
+      utils.showToast(`${file.name}: local file path not available`, "error");
+      continue;
+    }
     const validation = utils.validatePdfFile(file);
     if (!validation.valid) {
       utils.showToast(`${file.name}: ${validation.error}`, "error");
@@ -523,7 +557,7 @@ async function handleFiles(files) {
     for (let i = 0; i < validFiles.length; i++) {
       const file = validFiles[i];
       loader.updateMessage(
-        `${L.loadingFiles} ${i + 1}/${validFiles.length}: ${file.name}`
+        `${L.loadingFiles} ${i + 1}/${validFiles.length}: ${file.name}`,
       );
 
       try {
@@ -532,10 +566,15 @@ async function handleFiles(files) {
           file,
           name: file.name,
           size: file.size,
+          path:
+            (typeof file.path === "string" && file.path) ||
+            (typeof window.electronAPI?.getPathForFile === "function"
+              ? window.electronAPI.getPathForFile(file)
+              : ""),
         });
 
         console.log(
-          `✅ Added: ${file.name} (${utils.formatFileSize(file.size)})`
+          `✅ Added: ${file.name} (${utils.formatFileSize(file.size)})`,
         );
       } catch (error) {
         console.error(`❌ Failed to add ${file.name}:`, error);
@@ -579,6 +618,375 @@ function toUint8Array(data) {
   return new Uint8Array(data);
 }
 
+function cloneUint8Array(data) {
+  const bytes = toUint8Array(data);
+  return new Uint8Array(bytes);
+}
+
+function isIpcCloneError(error) {
+  const message = String(error?.message || error || "");
+  return message.includes("could not be cloned");
+}
+
+function uint8ArrayToBase64(bytes) {
+  return new Promise((resolve, reject) => {
+    try {
+      const reader = new FileReader();
+      reader.onload = () => {
+        if (typeof reader.result !== "string") {
+          reject(new Error("Failed to encode file bytes"));
+          return;
+        }
+        const commaIndex = reader.result.indexOf(",");
+        resolve(
+          commaIndex >= 0 ? reader.result.slice(commaIndex + 1) : reader.result,
+        );
+      };
+      reader.onerror = () =>
+        reject(reader.error || new Error("Failed to encode file bytes"));
+      reader.readAsDataURL(new Blob([bytes], { type: "application/pdf" }));
+    } catch (error) {
+      reject(error);
+    }
+  });
+}
+
+function formatDuration(ms, ceil = false) {
+  if (!Number.isFinite(ms) || ms < 0) return "--";
+  const totalSeconds = ceil ? Math.ceil(ms / 1000) : Math.floor(ms / 1000);
+  const hours = Math.floor(totalSeconds / 3600);
+  const minutes = Math.floor((totalSeconds % 3600) / 60);
+  const seconds = totalSeconds % 60;
+
+  if (hours > 0) {
+    return `${hours}:${String(minutes).padStart(2, "0")}:${String(
+      seconds,
+    ).padStart(2, "0")}`;
+  }
+  return `${minutes}:${String(seconds).padStart(2, "0")}`;
+}
+
+function buildProgressTimingText(elapsedMs, etaMs) {
+  const L = LANG[state.currentLang];
+  const elapsedText = formatDuration(elapsedMs, false);
+  const etaText = etaMs === null ? "--" : formatDuration(etaMs, true);
+  return `${L.elapsedLabel}: ${elapsedText} | ${L.etaLabel}: ${etaText}`;
+}
+
+function createThrottledProgressReporter(callback, minIntervalMs = 120) {
+  const report = typeof callback === "function" ? callback : () => {};
+  let lastTime = 0;
+  let lastValue = -1;
+
+  return (value, force = false) => {
+    const clampedValue = Math.max(0, Math.min(1, Number(value) || 0));
+    const now = Date.now();
+    const shouldReport =
+      force ||
+      clampedValue >= 1 ||
+      lastValue < 0 ||
+      clampedValue - lastValue >= 0.02 ||
+      now - lastTime >= minIntervalMs;
+
+    if (!shouldReport) return;
+    lastTime = now;
+    lastValue = clampedValue;
+    report(clampedValue);
+  };
+}
+
+function getCompressionSettings() {
+  return (
+    COMPRESSION_SETTINGS[state.compressionLevel] || COMPRESSION_SETTINGS.maximum
+  );
+}
+
+function createCompressionRequestId() {
+  return `compress_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
+}
+
+function createBackendCompressionOptions(settings = {}) {
+  return {
+    targetDpi: settings.targetDpi || 150,
+    maxQualityLoss: settings.maxQualityLoss ?? 0.1,
+    imageConcurrency:
+      Number.isFinite(settings.imageConcurrency) &&
+      settings.imageConcurrency > 0
+        ? Math.floor(settings.imageConcurrency)
+        : undefined,
+    zlibLevel: settings.zlibLevel ?? 9,
+    objectsPerTick: settings.objectsPerTick || 160,
+    minAdaptiveDpi: settings.minAdaptiveDpi ?? 72,
+    dpiSearchTolerance: settings.dpiSearchTolerance ?? 6,
+    useZopfli: settings.useZopfli !== false,
+    zopfliIterations: settings.zopfliIterations ?? 5,
+    maxImageDimension: settings.maxImageDimension ?? 4000,
+    maxDispatchTasks: settings.maxDispatchTasks ?? 500,
+    maxWorkerTaskMs: settings.maxWorkerTaskMs ?? 8000,
+    skipSmallImageBytes: settings.skipSmallImageBytes ?? 10000,
+    skipWellCompressedJpegRatio: settings.skipWellCompressedJpegRatio ?? 0.15,
+    jpegQualitySteps: Array.isArray(settings.jpegQualitySteps)
+      ? settings.jpegQualitySteps
+      : [88, 85, 82, 78, 74, 70, 66],
+  };
+}
+
+async function compressPdfViaBackend(sourceSpec, settings, progressCallback) {
+  if (!window.electronAPI?.compressPdfBuffer) {
+    throw new Error("Compression API is unavailable");
+  }
+
+  const requestId = createCompressionRequestId();
+  const options = createBackendCompressionOptions(settings);
+  const reportProgress = createThrottledProgressReporter((value) => {
+    if (typeof progressCallback === "function") {
+      progressCallback({
+        overallProgress: value,
+        phaseProgress: value,
+        detail: "",
+      });
+    }
+  }, 90);
+
+  let unsubscribe = null;
+  if (typeof window.electronAPI.onPdfCompressProgress === "function") {
+    unsubscribe = window.electronAPI.onPdfCompressProgress((payload) => {
+      if (!payload || payload.requestId !== requestId) return;
+      const overallProgress = Math.max(
+        0,
+        Math.min(1, Number(payload.overallProgress) || 0),
+      );
+      reportProgress(overallProgress);
+
+      if (typeof progressCallback === "function") {
+        progressCallback({
+          phase: payload.phase || "",
+          detail: payload.detail || "",
+          phaseProgress: Math.max(
+            0,
+            Math.min(1, Number(payload.phaseProgress) || 0),
+          ),
+          overallProgress,
+        });
+      }
+    });
+  }
+
+  try {
+    const response = await window.electronAPI.compressPdfBuffer({
+      requestId,
+      ...sourceSpec,
+      options,
+    });
+
+    if (!response?.success) {
+      throw new Error(response?.message || "Compression failed");
+    }
+
+    const size = Math.max(0, Number(response.size) || 0);
+    const sourceSize = Math.max(
+      0,
+      Number(response?.stats?.sourceSize) ||
+        Number(sourceSpec?.sourceSizeHint) ||
+        0,
+    );
+    const targetReduction = Math.max(
+      0,
+      Number(settings?.targetReduction ?? MIN_TARGET_REDUCTION) ||
+        MIN_TARGET_REDUCTION,
+    );
+    const reduction =
+      sourceSize > 0
+        ? Math.max(0, ((sourceSize - size) / sourceSize) * 100)
+        : 0;
+
+    reportProgress(1, true);
+
+    return {
+      tempFilePath: response.tempFilePath || "",
+      size,
+      sourceSize,
+      reduction,
+      targetReduction,
+      targetMet: reduction >= targetReduction,
+      stats: response.stats || null,
+    };
+  } finally {
+    if (typeof unsubscribe === "function") {
+      unsubscribe();
+    }
+  }
+}
+
+async function createCompressionContext(sourceBytes) {
+  const PDFLib = await ensurePDFLib();
+  const pdfjsLib = window.pdfjsLib;
+
+  if (!pdfjsLib) {
+    throw new Error("PDF.js not loaded");
+  }
+
+  const stableSourceBytes = toUint8Array(sourceBytes);
+  let srcPdfPromise = null;
+  const getSourcePdf = () => {
+    if (!srcPdfPromise) {
+      srcPdfPromise = PDFLib.PDFDocument.load(stableSourceBytes, {
+        ignoreEncryption: true,
+        updateMetadata: false,
+      });
+    }
+    return srcPdfPromise;
+  };
+
+  const loadingTask = pdfjsLib.getDocument({
+    data: cloneUint8Array(stableSourceBytes),
+  });
+  const pdfDoc = await loadingTask.promise;
+  const pageCount = Math.max(0, Number(pdfDoc?.numPages) || 0);
+
+  return {
+    PDFLib,
+    pageCount,
+    pdfDoc,
+    loadingTask,
+    getSourcePdf,
+  };
+}
+
+async function releaseCompressionContext(context) {
+  if (!context) return;
+
+  try {
+    if (context.pdfDoc?.cleanup) {
+      context.pdfDoc.cleanup();
+    }
+  } catch (cleanupError) {
+    console.warn("  ⚠️ PDF.js cleanup warning:", cleanupError);
+  }
+
+  try {
+    if (context.pdfDoc?.destroy) {
+      await context.pdfDoc.destroy();
+    }
+  } catch (destroyError) {
+    console.warn("  ⚠️ PDF.js destroy warning:", destroyError);
+  }
+}
+
+async function isValidCompressedPdfBytes(bytes, PDFLib) {
+  try {
+    await PDFLib.PDFDocument.load(bytes, {
+      ignoreEncryption: true,
+      updateMetadata: false,
+      throwOnInvalidObject: false,
+    });
+    return true;
+  } catch (validationError) {
+    console.warn("  ⚠️ Skipping invalid compressed attempt:", validationError);
+    return false;
+  }
+}
+
+const HEAVY_FILE_THRESHOLD_BYTES = 180 * 1024 * 1024;
+const VERY_HEAVY_FILE_THRESHOLD_BYTES = 350 * 1024 * 1024;
+const HEAVY_PAGE_THRESHOLD = 180;
+const VERY_HEAVY_PAGE_THRESHOLD = 280;
+
+function createAdaptiveCompressionPlan(
+  originalSizeBytes,
+  pageCount,
+  profileCount = 1,
+) {
+  const defaultProfileLimit =
+    pageCount >= 80 ? 2 : Math.min(Math.max(1, profileCount), 3);
+
+  const plan = {
+    mode: "normal",
+    profileLimit: Math.max(1, Math.min(profileCount, defaultProfileLimit)),
+    maxScale: 1.7,
+    minScale: 0.8,
+    maxPixelsPerPage: 2_300_000,
+    smoothingQuality: "medium",
+    yieldEveryPages: 7,
+    objectsPerTick: 80,
+    validateEveryAttempt: false,
+    preferAggressiveProfiles: true,
+    fastReturnOnFirstCandidate: true,
+  };
+
+  if (
+    originalSizeBytes >= VERY_HEAVY_FILE_THRESHOLD_BYTES ||
+    pageCount >= VERY_HEAVY_PAGE_THRESHOLD
+  ) {
+    plan.mode = "very-heavy";
+    plan.profileLimit = 1;
+    plan.maxScale = 1.0;
+    plan.minScale = 0.8;
+    plan.maxPixelsPerPage = 1_000_000;
+    plan.smoothingQuality = "low";
+    plan.yieldEveryPages = 16;
+    plan.objectsPerTick = 220;
+    plan.validateEveryAttempt = false;
+    plan.fastReturnOnFirstCandidate = true;
+    return plan;
+  }
+
+  if (
+    originalSizeBytes >= HEAVY_FILE_THRESHOLD_BYTES ||
+    pageCount >= HEAVY_PAGE_THRESHOLD
+  ) {
+    plan.mode = "heavy";
+    plan.profileLimit = Math.max(1, Math.min(profileCount, 2));
+    plan.maxScale = 1.2;
+    plan.minScale = 0.85;
+    plan.maxPixelsPerPage = 1_500_000;
+    plan.smoothingQuality = "medium";
+    plan.yieldEveryPages = 11;
+    plan.objectsPerTick = 140;
+    plan.validateEveryAttempt = false;
+    plan.fastReturnOnFirstCandidate = true;
+  }
+
+  return plan;
+}
+
+function resolveAdaptiveRenderScale(baseScale, pageViewport, adaptivePlan) {
+  const width = Math.max(1, Number(pageViewport?.width) || 1);
+  const height = Math.max(1, Number(pageViewport?.height) || 1);
+  const base = clampNumber(
+    baseScale,
+    adaptivePlan.minScale,
+    adaptivePlan.maxScale,
+    adaptivePlan.maxScale,
+  );
+
+  const pixelsAtScaleOne = width * height;
+  if (!Number.isFinite(pixelsAtScaleOne) || pixelsAtScaleOne <= 0) {
+    return base;
+  }
+
+  const pixelLimitedScale = Math.sqrt(
+    adaptivePlan.maxPixelsPerPage / pixelsAtScaleOne,
+  );
+  if (!Number.isFinite(pixelLimitedScale) || pixelLimitedScale <= 0) {
+    return base;
+  }
+
+  return clampNumber(
+    Math.min(base, pixelLimitedScale),
+    adaptivePlan.minScale,
+    adaptivePlan.maxScale,
+    base,
+  );
+}
+
+function logCompressionPlan(adaptivePlan, pageCount, originalSizeBytes) {
+  const sizeMb = Math.round(originalSizeBytes / (1024 * 1024));
+  console.log(
+    `  ⚙️ Plan: mode=${adaptivePlan.mode}, size=${sizeMb}MB, pages=${pageCount}, attempts=${adaptivePlan.profileLimit}, maxScale=${adaptivePlan.maxScale}, maxPixels=${adaptivePlan.maxPixelsPerPage}, perAttemptValidation=${adaptivePlan.validateEveryAttempt}`,
+  );
+}
+
 /**
  * Start compression process
  */
@@ -594,6 +1002,16 @@ async function startCompression() {
   }
 
   state.processing = true;
+  state.progressStartedAt = Date.now();
+  state.progressElements = null;
+  state.progressRenderMeta = {
+    ts: 0,
+    percent: -1,
+    detail: "",
+    originalSize: -1,
+    compressedSize: -1,
+    reduction: -1,
+  };
   console.log(`\n${"=".repeat(60)}`);
   console.log(`🚀 COMPRESSION START`);
   console.log(`   Mode: ${state.compressionMode}`);
@@ -617,6 +1035,8 @@ async function startCompression() {
     utils.showToast(L.errorCompressing, "error");
   } finally {
     state.processing = false;
+    state.progressStartedAt = 0;
+    state.progressElements = null;
   }
 }
 
@@ -628,105 +1048,74 @@ async function compressMerged() {
   const L = LANG[state.currentLang];
   const startTime = Date.now();
 
-  console.log("📦 Merge and compress mode");
+  console.log("Merge and compress mode");
 
   try {
     const totalSize = state.pdfFiles.reduce((sum, p) => sum + p.size, 0);
-    const PDFLib = await ensurePDFLib();
+    const sourcePaths = state.pdfFiles
+      .map((pdf) => (typeof pdf.path === "string" ? pdf.path : ""))
+      .filter(Boolean);
 
-    // STEP 1: Merge if multiple PDFs
-    let finalPdfBytes;
-
-    if (state.pdfFiles.length > 1) {
-      updateProgress(10, `${L.mergingFiles}...`, 0, 0, 0);
-      console.log(`📝 Merging ${state.pdfFiles.length} PDFs...`);
-
-      const mergedPdf = await PDFLib.PDFDocument.create();
-
-      for (let i = 0; i < state.pdfFiles.length; i++) {
-        const pdfData = state.pdfFiles[i];
-
-        try {
-          const arrayBuffer = await utils.readFileAsArrayBuffer(pdfData.file);
-          const pdf = await PDFLib.PDFDocument.load(arrayBuffer, {
-            ignoreEncryption: true,
-          });
-
-          const pages = await mergedPdf.copyPages(pdf, pdf.getPageIndices());
-          pages.forEach((page) => mergedPdf.addPage(page));
-
-          const progress = 10 + ((i + 1) / state.pdfFiles.length) * 30;
-          updateProgress(
-            progress,
-            `${L.mergingFiles} (${i + 1}/${state.pdfFiles.length})...`,
-            0,
-            0,
-            0
-          );
-
-          console.log(
-            `  ✅ Merged: ${pdfData.name} (${pdf.getPageCount()} pages)`
-          );
-        } catch (error) {
-          console.error(`  ❌ Failed to merge ${pdfData.name}:`, error);
-          throw new Error(`Failed to merge ${pdfData.name}: ${error.message}`);
-        }
-      }
-
-      console.log(`✅ Merge complete: ${mergedPdf.getPageCount()} total pages`);
-
-      // Save merged PDF without compression first
-      finalPdfBytes = await mergedPdf.save({
-        useObjectStreams: false,
-        addDefaultPage: false,
-      });
-    } else {
-      // Single PDF - just read it
-      console.log(`📝 Single PDF mode`);
-      finalPdfBytes = await utils.readFileAsArrayBuffer(state.pdfFiles[0].file);
+    if (sourcePaths.length !== state.pdfFiles.length) {
+      throw new Error("Unable to access local path for one or more files");
     }
 
-    // STEP 2: Compress using smart PDF optimization
-    updateProgress(40, `${L.compressingFiles}...`, 0, 0, 0);
-    console.log(`🗜️ Compressing PDF...`);
+    const sourceSpec =
+      sourcePaths.length > 1
+        ? {
+            sourcePaths,
+            mergeInputs: true,
+            sourceSizeHint: totalSize,
+          }
+        : {
+            sourcePath: sourcePaths[0],
+            sourceSizeHint: totalSize,
+          };
 
-    const settings = COMPRESSION_SETTINGS[state.compressionLevel];
-    const compressedResult = await compressPdfSmart(
-      finalPdfBytes,
+    if (sourcePaths.length > 1) {
+      updateProgress(20, `${L.mergingFiles}...`, totalSize, 0, 0);
+      console.log(
+        `Delegating merge of ${sourcePaths.length} PDFs to main process...`,
+      );
+    }
+
+    updateProgress(40, `${L.compressingFiles}...`, totalSize, 0, 0);
+
+    const settings = getCompressionSettings();
+    const compressedResult = await compressPdfViaBackend(
+      sourceSpec,
       settings,
-      (progress) => {
-        updateProgress(40 + progress * 50, `${L.compressingFiles}...`, 0, 0, 0);
-      }
+      ({ overallProgress, detail }) => {
+        const safeProgress = Math.max(
+          0,
+          Math.min(1, Number(overallProgress) || 0),
+        );
+        const detailText = detail
+          ? `${L.compressingFiles} (${detail})`
+          : `${L.compressingFiles}...`;
+        updateProgress(40 + safeProgress * 50, detailText, totalSize, 0, 0);
+      },
     );
 
-    const compressedBytes = toUint8Array(compressedResult.bytes);
     const compressedSize = compressedResult.size;
     const reduction =
       totalSize > 0
         ? Math.max(0, ((totalSize - compressedSize) / totalSize) * 100)
         : 0;
 
-    console.log(`✅ Compression complete:`);
-    console.log(`   Original: ${utils.formatFileSize(totalSize)}`);
-    console.log(`   Compressed: ${utils.formatFileSize(compressedSize)}`);
-    console.log(`   Reduction: ${reduction.toFixed(1)}%`);
     if (compressedResult.targetMet === false) {
-      console.warn(
-        `⚠️ Target reduction (${compressedResult.targetReduction}%) was not reached for this file.`
-      );
       utils.showToast(
         `Target ${compressedResult.targetReduction}% not reached for this file`,
-        "warning"
+        "warning",
       );
     }
 
-    // STEP 3: Save file
-    updateProgress(90, `Saving...`, totalSize, compressedSize, reduction);
+    updateProgress(90, L.savingFiles, totalSize, compressedSize, reduction);
 
     const fileName = getMergedOutputName();
     const result = await window.electronAPI.savePdfFile({
       fileName,
-      bytes: compressedBytes,
+      tempFilePath: compressedResult.tempFilePath,
     });
 
     hideProgressOverlay();
@@ -738,13 +1127,13 @@ async function compressMerged() {
 
     if (result && result.success) {
       const totalTime = ((Date.now() - startTime) / 1000).toFixed(1);
-      console.log(`⏱️ Total time: ${totalTime}s`);
+      console.log(`Total time: ${totalTime}s`);
       showSuccessModal(result.path, totalSize, compressedSize, reduction);
     } else {
       throw new Error("Failed to save file");
     }
   } catch (error) {
-    console.error("❌ Merge compression failed:", error);
+    console.error("Merge compression failed:", error);
     throw error;
   }
 }
@@ -757,7 +1146,7 @@ async function compressSeparate() {
   const L = LANG[state.currentLang];
   const startTime = Date.now();
 
-  console.log("📦 Separate compression mode");
+  console.log("Separate compression mode");
 
   let totalOriginalSize = 0;
   let totalCompressedSize = 0;
@@ -765,68 +1154,57 @@ async function compressSeparate() {
   let targetMissCount = 0;
 
   try {
-    const settings = COMPRESSION_SETTINGS[state.compressionLevel];
+    const settings = getCompressionSettings();
 
     for (let i = 0; i < state.pdfFiles.length; i++) {
       const pdfData = state.pdfFiles[i];
       const baseProgress = (i / state.pdfFiles.length) * 100;
-
-      updateProgress(
-        baseProgress,
-        `${L.compressingFiles} (${i + 1}/${state.pdfFiles.length}): ${
-          pdfData.name
-        }`,
-        totalOriginalSize,
-        totalCompressedSize,
-        totalOriginalSize > 0
-          ? ((totalOriginalSize - totalCompressedSize) / totalOriginalSize) *
-              100
-          : 0
-      );
-
-      console.log(
-        `\n🗜️ Compressing ${i + 1}/${state.pdfFiles.length}: ${pdfData.name}`
-      );
+      const fileLabel = `${L.compressingFiles} (${i + 1}/${state.pdfFiles.length}): ${pdfData.name}`;
 
       try {
-        const arrayBuffer = await utils.readFileAsArrayBuffer(pdfData.file);
+        if (!pdfData.path) throw new Error("Missing file path");
         const originalSize = pdfData.size;
 
-        console.log(`  Original size: ${utils.formatFileSize(originalSize)}`);
-
-        // Compress using smart optimization
-        const compressedResult = await compressPdfSmart(
-          arrayBuffer,
+        const compressedResult = await compressPdfViaBackend(
+          { sourcePath: pdfData.path, sourceSizeHint: originalSize },
           settings,
-          (progress) => {
+          ({ overallProgress, detail }) => {
+            const safeProgress = Math.max(
+              0,
+              Math.min(1, Number(overallProgress) || 0),
+            );
             const fileProgress =
-              baseProgress + (progress / state.pdfFiles.length) * 100;
-            updateProgress(fileProgress, `${L.compressingFiles}...`, 0, 0, 0);
-          }
+              baseProgress + (safeProgress / state.pdfFiles.length) * 100;
+            const inFlightOriginal = totalOriginalSize + originalSize;
+            const inFlightReduction =
+              inFlightOriginal > 0
+                ? Math.max(
+                    0,
+                    ((inFlightOriginal - totalCompressedSize) /
+                      inFlightOriginal) *
+                      100,
+                  )
+                : 0;
+            updateProgress(
+              fileProgress,
+              detail ? `${fileLabel} (${detail})` : fileLabel,
+              inFlightOriginal,
+              totalCompressedSize,
+              inFlightReduction,
+            );
+          },
         );
 
-        const compressedBytes = toUint8Array(compressedResult.bytes);
-        const compressedSize = compressedResult.size;
-        const reduction =
-          originalSize > 0
-            ? Math.max(0, ((originalSize - compressedSize) / originalSize) * 100)
-            : 0;
-
-        console.log(`  ✅ Compressed: ${utils.formatFileSize(compressedSize)}`);
-        console.log(`  📉 Reduction: ${reduction.toFixed(1)}%`);
-
         totalOriginalSize += originalSize;
-        totalCompressedSize += compressedSize;
-        if (compressedResult.targetMet === false) {
-          targetMissCount += 1;
-        }
+        totalCompressedSize += compressedResult.size;
+        if (compressedResult.targetMet === false) targetMissCount += 1;
 
         compressedFiles.push({
           name: ensurePdfExtension(`compressed_${pdfData.name}`),
-          bytes: compressedBytes,
+          tempFilePath: compressedResult.tempFilePath,
         });
       } catch (error) {
-        console.error(`  ❌ Failed: ${pdfData.name}`, error);
+        console.error(`Failed: ${pdfData.name}`, error);
         utils.showToast(`${pdfData.name}: ${L.errorCompressing}`, "error");
       }
     }
@@ -835,7 +1213,22 @@ async function compressSeparate() {
       throw new Error(L.errorNoFilesCompressed);
     }
 
-    // Save all files to a folder
+    const totalReductionBeforeSave =
+      totalOriginalSize > 0
+        ? Math.max(
+            0,
+            ((totalOriginalSize - totalCompressedSize) / totalOriginalSize) *
+              100,
+          )
+        : 0;
+    updateProgress(
+      99,
+      L.savingFiles,
+      totalOriginalSize,
+      totalCompressedSize,
+      totalReductionBeforeSave,
+    );
+
     const folderResult = await window.electronAPI.saveMultiplePdfFiles({
       files: compressedFiles,
     });
@@ -854,7 +1247,8 @@ async function compressSeparate() {
       totalOriginalSize > 0
         ? Math.max(
             0,
-            ((totalOriginalSize - totalCompressedSize) / totalOriginalSize) * 100
+            ((totalOriginalSize - totalCompressedSize) / totalOriginalSize) *
+              100,
           )
         : 0;
     const totalTime = ((Date.now() - startTime) / 1000).toFixed(1);
@@ -864,19 +1258,19 @@ async function compressSeparate() {
       folderResult.path,
       totalOriginalSize,
       totalCompressedSize,
-      totalReduction
+      totalReduction,
     );
 
-    console.log(`\n✅ All files compressed in ${totalTime}s`);
+    console.log(`\nAll files compressed in ${totalTime}s`);
     console.log(`   Total reduction: ${totalReduction.toFixed(1)}%`);
     if (targetMissCount > 0) {
       utils.showToast(
         `Target ${settings.targetReduction}% not reached for ${targetMissCount} file(s)`,
-        "warning"
+        "warning",
       );
     }
   } catch (error) {
-    console.error("❌ Separate compression failed:", error);
+    console.error("Separate compression failed:", error);
     throw error;
   }
 }
@@ -888,20 +1282,20 @@ async function compressSeparate() {
 async function compressPdfSmart(pdfBytes, settings, progressCallback) {
   console.log(`  🔧 Starting smart PDF compression...`);
 
-  const reportProgress =
-    typeof progressCallback === "function" ? progressCallback : () => {};
+  const reportProgress = createThrottledProgressReporter(progressCallback);
   const sourceBytes = toUint8Array(pdfBytes);
   const originalSize = sourceBytes.byteLength;
   const targetReduction = Math.max(
     0,
-    settings?.targetReduction ?? MIN_TARGET_REDUCTION
+    settings?.targetReduction ?? MIN_TARGET_REDUCTION,
   );
   const profiles = getCompressionProfiles(settings);
   let bestCandidate = null;
+  let compressionContext = null;
 
   if (originalSize === 0) {
     return {
-      bytes: sourceBytes,
+      bytes: cloneUint8Array(sourceBytes),
       size: 0,
       reduction: 0,
       targetReduction,
@@ -909,86 +1303,188 @@ async function compressPdfSmart(pdfBytes, settings, progressCallback) {
     };
   }
 
-  for (let i = 0; i < profiles.length; i++) {
-    const profile = profiles[i];
-    const profileStart = i / profiles.length;
-    const profileSpan = 1 / profiles.length;
-
-    try {
-      console.log(
-        `  🧪 Attempt ${i + 1}/${profiles.length}: quality ${Math.round(
-          profile.jpegQuality * 100
-        )}%, scale ${profile.renderScale}x`
+  try {
+    reportProgress(0.02, true);
+    compressionContext = await createCompressionContext(sourceBytes);
+    const adaptivePlan = createAdaptiveCompressionPlan(
+      originalSize,
+      compressionContext.pageCount,
+      profiles.length,
+    );
+    const selectedProfiles = adaptivePlan.preferAggressiveProfiles
+      ? profiles.slice(Math.max(0, profiles.length - adaptivePlan.profileLimit))
+      : profiles.slice(0, adaptivePlan.profileLimit);
+    const activeProfiles = selectedProfiles
+      .map((profile) => ({
+        ...profile,
+        renderScale: clampNumber(
+          profile.renderScale,
+          adaptivePlan.minScale,
+          adaptivePlan.maxScale,
+          profile.renderScale,
+        ),
+      }))
+      .sort((a, b) =>
+        adaptivePlan.preferAggressiveProfiles
+          ? a.renderScale - b.renderScale || a.jpegQuality - b.jpegQuality
+          : b.renderScale - a.renderScale || b.jpegQuality - a.jpegQuality,
       );
 
-      const attempt = await compressPdfWithProfile(
-        sourceBytes,
-        profile,
-        (profileProgress) => {
-          reportProgress(
-            Math.min(1, profileStart + profileProgress * profileSpan)
-          );
+    logCompressionPlan(
+      adaptivePlan,
+      compressionContext.pageCount,
+      originalSize,
+    );
+
+    for (let i = 0; i < activeProfiles.length; i++) {
+      const profile = activeProfiles[i];
+      const profileStart = i / activeProfiles.length;
+      const profileSpan = 1 / activeProfiles.length;
+
+      try {
+        console.log(
+          `  🧪 Attempt ${i + 1}/${activeProfiles.length}: quality ${Math.round(
+            profile.jpegQuality * 100,
+          )}%, scale ${profile.renderScale}x`,
+        );
+
+        const attempt = await compressPdfWithProfile(
+          compressionContext,
+          profile,
+          adaptivePlan,
+          (profileProgress) => {
+            reportProgress(
+              Math.min(1, profileStart + profileProgress * profileSpan),
+            );
+          },
+        );
+
+        if (!attempt || attempt.size <= 0) {
+          continue;
         }
-      );
 
-      if (!attempt || attempt.size <= 0) {
-        continue;
+        const reduction = Math.max(
+          0,
+          ((originalSize - attempt.size) / originalSize) * 100,
+        );
+
+        console.log(
+          `  📉 Attempt ${i + 1} result: ${Math.round(
+            attempt.size / 1024,
+          )}KB (${reduction.toFixed(1)}% reduction)`,
+        );
+
+        if (attempt.size < originalSize) {
+          if (adaptivePlan.validateEveryAttempt) {
+            const shouldValidateCandidate =
+              !bestCandidate ||
+              attempt.size < bestCandidate.size ||
+              reduction >= targetReduction;
+            if (!shouldValidateCandidate) {
+              continue;
+            }
+
+            const isValid = await isValidCompressedPdfBytes(
+              attempt.bytes,
+              compressionContext.PDFLib,
+            );
+            if (!isValid) {
+              continue;
+            }
+          }
+
+          const candidate = {
+            bytes: attempt.bytes,
+            size: attempt.size,
+            reduction,
+          };
+          let candidateValidated = adaptivePlan.validateEveryAttempt;
+
+          if (!bestCandidate || candidate.size < bestCandidate.size) {
+            bestCandidate = candidate;
+          }
+
+          if (adaptivePlan.fastReturnOnFirstCandidate && i === 0) {
+            if (!candidateValidated) {
+              candidateValidated = await isValidCompressedPdfBytes(
+                candidate.bytes,
+                compressionContext.PDFLib,
+              );
+            }
+            if (candidateValidated) {
+              reportProgress(1, true);
+              return {
+                ...candidate,
+                targetReduction,
+                targetMet: reduction >= targetReduction,
+              };
+            }
+          }
+
+          if (reduction >= targetReduction) {
+            if (!adaptivePlan.validateEveryAttempt) {
+              if (!candidateValidated) {
+                candidateValidated = await isValidCompressedPdfBytes(
+                  candidate.bytes,
+                  compressionContext.PDFLib,
+                );
+              }
+              if (!candidateValidated) {
+                continue;
+              }
+            }
+            reportProgress(1, true);
+            return {
+              ...candidate,
+              targetReduction,
+              targetMet: true,
+            };
+          }
+        } else if (i === 0 && adaptivePlan.preferAggressiveProfiles) {
+          // If the strongest profile cannot reduce size, weaker ones are unlikely to help.
+          break;
+        }
+      } catch (attemptError) {
+        console.warn(`  ⚠️ Attempt ${i + 1} failed:`, attemptError);
       }
+    }
 
-      const reduction = Math.max(
-        0,
-        ((originalSize - attempt.size) / originalSize) * 100
-      );
+    reportProgress(1, true);
 
-      console.log(
-        `  📉 Attempt ${i + 1} result: ${Math.round(
-          attempt.size / 1024
-        )}KB (${reduction.toFixed(1)}% reduction)`
-      );
-
-      if (attempt.size < originalSize) {
-        const candidate = {
-          bytes: attempt.bytes,
-          size: attempt.size,
-          reduction,
-        };
-
-        if (!bestCandidate || candidate.size < bestCandidate.size) {
-          bestCandidate = candidate;
-        }
-
-        if (reduction >= targetReduction) {
-          reportProgress(1);
+    if (bestCandidate) {
+      if (!adaptivePlan.validateEveryAttempt) {
+        const isValid = await isValidCompressedPdfBytes(
+          bestCandidate.bytes,
+          compressionContext.PDFLib,
+        );
+        if (!isValid) {
           return {
-            ...candidate,
+            bytes: cloneUint8Array(sourceBytes),
+            size: originalSize,
+            reduction: 0,
             targetReduction,
-            targetMet: true,
+            targetMet: false,
           };
         }
       }
-    } catch (attemptError) {
-      console.warn(`  ⚠️ Attempt ${i + 1} failed:`, attemptError);
+      return {
+        ...bestCandidate,
+        targetReduction,
+        targetMet: bestCandidate.reduction >= targetReduction,
+      };
     }
-  }
 
-  reportProgress(1);
-
-  if (bestCandidate) {
+    console.warn("  ⚠️ Could not produce a smaller valid PDF. Using original.");
     return {
-      ...bestCandidate,
+      bytes: cloneUint8Array(sourceBytes),
+      size: originalSize,
+      reduction: 0,
       targetReduction,
-      targetMet: bestCandidate.reduction >= targetReduction,
+      targetMet: false,
     };
+  } finally {
+    await releaseCompressionContext(compressionContext);
   }
-
-  console.warn("  ⚠️ Could not produce a smaller valid PDF. Using original.");
-  return {
-    bytes: sourceBytes,
-    size: originalSize,
-    reduction: 0,
-    targetReduction,
-    targetMet: false,
-  };
 }
 
 function getCompressionProfiles(settings = {}) {
@@ -1004,7 +1500,7 @@ function getCompressionProfiles(settings = {}) {
 
   return profiles.map((profile) => ({
     jpegQuality: clampNumber(profile.jpegQuality, 0.5, 0.95, 0.8),
-    renderScale: clampNumber(profile.renderScale, 1.0, 2.5, 1.6),
+    renderScale: clampNumber(profile.renderScale, 0.75, 2.3, 1.4),
   }));
 }
 
@@ -1014,69 +1510,75 @@ function clampNumber(value, min, max, fallback) {
   return Math.min(max, Math.max(min, numeric));
 }
 
-async function compressPdfWithProfile(sourceBytes, profile, progressCallback) {
+async function compressPdfWithProfile(
+  compressionContext,
+  profile,
+  adaptivePlan,
+  progressCallback,
+) {
   const reportProgress =
     typeof progressCallback === "function" ? progressCallback : () => {};
+  const safePlan = adaptivePlan || createAdaptiveCompressionPlan(0, 0, 1);
 
-  const PDFLib = await ensurePDFLib();
-  const pdfjsLib = window.pdfjsLib;
-  if (!pdfjsLib) {
-    throw new Error("PDF.js not loaded");
+  const { PDFLib, pageCount, pdfDoc, getSourcePdf } = compressionContext;
+  const optimizedPdf = await PDFLib.PDFDocument.create();
+
+  const supportsOffscreenCanvas = typeof OffscreenCanvas === "function";
+  let canvas = supportsOffscreenCanvas
+    ? new OffscreenCanvas(1, 1)
+    : document.createElement("canvas");
+  let context = canvas.getContext("2d", { alpha: false, desynchronized: true });
+  if (!context && supportsOffscreenCanvas) {
+    canvas = document.createElement("canvas");
+    context = canvas.getContext("2d", { alpha: false, desynchronized: true });
   }
-
-  let pdfDoc = null;
+  if (!context) {
+    throw new Error("Failed to create canvas context");
+  }
+  context.imageSmoothingEnabled = true;
+  context.imageSmoothingQuality = safePlan.smoothingQuality || "high";
 
   try {
-    reportProgress(0.03);
-
-    const srcPdf = await PDFLib.PDFDocument.load(sourceBytes, {
-      ignoreEncryption: true,
-      updateMetadata: false,
-    });
-    const pageCount = srcPdf.getPageCount();
-
-    reportProgress(0.08);
-
-    const loadingTask = pdfjsLib.getDocument({ data: sourceBytes });
-    pdfDoc = await loadingTask.promise;
-
-    const optimizedPdf = await PDFLib.PDFDocument.create();
+    reportProgress(0.04);
 
     for (let pageNum = 1; pageNum <= pageCount; pageNum++) {
       try {
         const page = await pdfDoc.getPage(pageNum);
-        const renderViewport = page.getViewport({ scale: profile.renderScale });
         const outputViewport = page.getViewport({ scale: 1 });
-
-        const canvas = document.createElement("canvas");
-        const context = canvas.getContext("2d", {
-          alpha: false,
-          desynchronized: true,
-        });
-        if (!context) {
-          throw new Error("Failed to create canvas context");
-        }
+        const renderScale = resolveAdaptiveRenderScale(
+          profile.renderScale,
+          outputViewport,
+          safePlan,
+        );
+        const renderViewport = page.getViewport({ scale: renderScale });
 
         canvas.width = Math.max(1, Math.floor(renderViewport.width));
         canvas.height = Math.max(1, Math.floor(renderViewport.height));
-        context.imageSmoothingEnabled = true;
-        context.imageSmoothingQuality = "high";
+        context.setTransform(1, 0, 0, 1, 0, 0);
+        context.clearRect(0, 0, canvas.width, canvas.height);
 
         await page.render({
           canvasContext: context,
           viewport: renderViewport,
         }).promise;
 
-        const imageBlob = await new Promise((resolve, reject) => {
-          canvas.toBlob(
-            (blob) => {
-              if (blob) resolve(blob);
-              else reject(new Error("Canvas toBlob returned empty result"));
-            },
-            "image/jpeg",
-            profile.jpegQuality
-          );
-        });
+        const imageBlob =
+          typeof canvas.convertToBlob === "function"
+            ? await canvas.convertToBlob({
+                type: "image/jpeg",
+                quality: profile.jpegQuality,
+              })
+            : await new Promise((resolve, reject) => {
+                canvas.toBlob(
+                  (blob) => {
+                    if (blob) resolve(blob);
+                    else
+                      reject(new Error("Canvas toBlob returned empty result"));
+                  },
+                  "image/jpeg",
+                  profile.jpegQuality,
+                );
+              });
 
         const imageBytes = new Uint8Array(await imageBlob.arrayBuffer());
         const jpegImage = await optimizedPdf.embedJpg(imageBytes);
@@ -1094,19 +1596,26 @@ async function compressPdfWithProfile(sourceBytes, profile, progressCallback) {
         const progress = 0.1 + (pageNum / pageCount) * 0.75;
         reportProgress(progress);
 
-        canvas.width = 0;
-        canvas.height = 0;
         if (page.cleanup) {
           page.cleanup();
         }
 
-        if (pageNum % 3 === 0) {
+        if (pageNum % Math.max(1, safePlan.yieldEveryPages || 6) === 0) {
           await new Promise((resolve) => setTimeout(resolve, 0));
         }
       } catch (pageError) {
         console.error(`    ✗ Failed on page ${pageNum}:`, pageError);
-        const pages = await optimizedPdf.copyPages(srcPdf, [pageNum - 1]);
-        optimizedPdf.addPage(pages[0]);
+        try {
+          const srcPdf = await getSourcePdf();
+          const pages = await optimizedPdf.copyPages(srcPdf, [pageNum - 1]);
+          optimizedPdf.addPage(pages[0]);
+        } catch (fallbackError) {
+          console.warn(
+            `    ⚠️ Fallback copy failed for page ${pageNum}, inserting blank page`,
+            fallbackError,
+          );
+          optimizedPdf.addPage([595, 842]);
+        }
       }
     }
 
@@ -1124,35 +1633,17 @@ async function compressPdfWithProfile(sourceBytes, profile, progressCallback) {
     const compressedBytes = await optimizedPdf.save({
       useObjectStreams: true,
       addDefaultPage: false,
-      objectsPerTick: 50,
-    });
-
-    await PDFLib.PDFDocument.load(compressedBytes, {
-      ignoreEncryption: true,
-      updateMetadata: false,
-      throwOnInvalidObject: false,
+      objectsPerTick: Math.max(50, safePlan.objectsPerTick || 50),
     });
 
     reportProgress(1);
     return {
-      bytes: toUint8Array(compressedBytes),
+      bytes: cloneUint8Array(compressedBytes),
       size: compressedBytes.length,
     };
   } finally {
-    try {
-      if (pdfDoc?.cleanup) {
-        pdfDoc.cleanup();
-      }
-    } catch (cleanupError) {
-      console.warn("  ⚠️ PDF.js cleanup warning:", cleanupError);
-    }
-    try {
-      if (pdfDoc?.destroy) {
-        await pdfDoc.destroy();
-      }
-    } catch (destroyError) {
-      console.warn("  ⚠️ PDF.js destroy warning:", destroyError);
-    }
+    canvas.width = 0;
+    canvas.height = 0;
   }
 }
 /**
@@ -1185,11 +1676,34 @@ async function ensurePDFLib() {
 function showProgressOverlay() {
   const overlay = document.getElementById("progressOverlay");
   if (overlay) overlay.classList.add("active");
+  const timingEl = document.getElementById("progressTiming");
+  if (timingEl) {
+    timingEl.textContent = buildProgressTimingText(0, null);
+  }
 }
 
 function hideProgressOverlay() {
   const overlay = document.getElementById("progressOverlay");
   if (overlay) overlay.classList.remove("active");
+  state.progressElements = null;
+}
+
+function getProgressElements() {
+  if (state.progressElements) {
+    return state.progressElements;
+  }
+
+  state.progressElements = {
+    progressBar: document.getElementById("progressBar"),
+    progressPercent: document.getElementById("progressPercent"),
+    progressDetail: document.getElementById("progressDetail"),
+    progressTiming: document.getElementById("progressTiming"),
+    originalSizeEl: document.getElementById("originalSizeValue"),
+    compressedSizeEl: document.getElementById("compressedSizeValue"),
+    reductionEl: document.getElementById("reductionValue"),
+  };
+
+  return state.progressElements;
 }
 
 function updateProgress(
@@ -1197,23 +1711,78 @@ function updateProgress(
   detail,
   originalSize,
   compressedSize,
-  reduction
+  reduction,
+  options = {},
 ) {
-  const progressBar = document.getElementById("progressBar");
-  const progressPercent = document.getElementById("progressPercent");
-  const progressDetail = document.getElementById("progressDetail");
-  const originalSizeEl = document.getElementById("originalSizeValue");
-  const compressedSizeEl = document.getElementById("compressedSizeValue");
-  const reductionEl = document.getElementById("reductionValue");
+  const clampedPercent = Math.max(0, Math.min(100, Number(percent) || 0));
+  const originalBytes = Math.max(0, Number(originalSize) || 0);
+  const compressedBytes = Math.max(0, Number(compressedSize) || 0);
+  const safeReduction = Math.max(0, Number(reduction) || 0);
+  const safeDetail = detail || "";
 
-  if (progressBar) progressBar.style.width = `${Math.min(percent, 100)}%`;
-  if (progressPercent) progressPercent.textContent = `${Math.round(percent)}%`;
-  if (progressDetail) progressDetail.textContent = detail;
+  const now = Date.now();
+  const elapsedMs = state.progressStartedAt
+    ? Math.max(0, now - state.progressStartedAt)
+    : 0;
+  const etaMs =
+    clampedPercent >= 100
+      ? 0
+      : clampedPercent > 0
+        ? (elapsedMs * (100 - clampedPercent)) / clampedPercent
+        : null;
+
+  const renderMeta = state.progressRenderMeta || {
+    ts: 0,
+    percent: -1,
+    detail: "",
+    originalSize: -1,
+    compressedSize: -1,
+    reduction: -1,
+  };
+
+  const shouldRender =
+    options.force === true ||
+    now - renderMeta.ts >= 90 ||
+    Math.abs(clampedPercent - renderMeta.percent) >= 0.5 ||
+    safeDetail !== renderMeta.detail ||
+    Math.abs(originalBytes - renderMeta.originalSize) >= 256 * 1024 ||
+    Math.abs(compressedBytes - renderMeta.compressedSize) >= 256 * 1024 ||
+    Math.abs(safeReduction - renderMeta.reduction) >= 0.25;
+
+  if (!shouldRender) return;
+
+  state.progressRenderMeta = {
+    ts: now,
+    percent: clampedPercent,
+    detail: safeDetail,
+    originalSize: originalBytes,
+    compressedSize: compressedBytes,
+    reduction: safeReduction,
+  };
+
+  const {
+    progressBar,
+    progressPercent,
+    progressDetail,
+    progressTiming,
+    originalSizeEl,
+    compressedSizeEl,
+    reductionEl,
+  } = getProgressElements();
+
+  if (progressBar) progressBar.style.width = `${clampedPercent}%`;
+  if (progressPercent)
+    progressPercent.textContent = `${Math.round(clampedPercent)}%`;
+  if (progressDetail) progressDetail.textContent = safeDetail;
+  if (progressTiming) {
+    progressTiming.textContent = buildProgressTimingText(elapsedMs, etaMs);
+  }
   if (originalSizeEl)
-    originalSizeEl.textContent = utils.formatFileSize(originalSize);
-  if (compressedSizeEl)
-    compressedSizeEl.textContent = utils.formatFileSize(compressedSize);
-  if (reductionEl) reductionEl.textContent = `${Math.round(reduction)}%`;
+    originalSizeEl.textContent = utils.formatFileSize(originalBytes);
+  if (compressedSizeEl) {
+    compressedSizeEl.textContent = utils.formatFileSize(compressedBytes);
+  }
+  if (reductionEl) reductionEl.textContent = `${Math.round(safeReduction)}%`;
 }
 
 /**

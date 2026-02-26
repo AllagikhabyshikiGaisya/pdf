@@ -1,0 +1,59 @@
+{
+  "timestamp": "2026-02-24T06:43:10.471Z",
+  "results": [
+    {
+      "name": "scanned",
+      "inputSize": 40253947,
+      "outputSize": 24258141,
+      "reduction": 39.737236201955554,
+      "elapsedMs": 35249,
+      "phaseTimes": {
+        "analysisMs": 24.2358,
+        "normalizeMs": 0.0016,
+        "free-winsMs": 4.9985,
+        "imagesMs": 34143.9354,
+        "fontsMs": 143.0235,
+        "dedupeMs": 4.2553,
+        "streamsMs": 1.4003,
+        "writerMs": 67.4156,
+        "validateMs": 855.644
+      }
+    },
+    {
+      "name": "text-heavy",
+      "inputSize": 69818,
+      "outputSize": 61765,
+      "reduction": 11.5342748288407,
+      "elapsedMs": 3853,
+      "phaseTimes": {
+        "analysisMs": 123.176,
+        "normalizeMs": 0.0023,
+        "free-winsMs": 113.8401,
+        "imagesMs": 0.1098,
+        "fontsMs": 37.6065,
+        "dedupeMs": 9.3521,
+        "streamsMs": 3430.4307,
+        "writerMs": 9.2261,
+        "validateMs": 129.2282
+      }
+    },
+    {
+      "name": "mixed",
+      "inputSize": 1114094,
+      "outputSize": 715047,
+      "reduction": 35.81807280175641,
+      "elapsedMs": 4369,
+      "phaseTimes": {
+        "analysisMs": 11.9184,
+        "normalizeMs": 0.0015,
+        "free-winsMs": 10.5006,
+        "imagesMs": 2392.7814,
+        "fontsMs": 2.5811,
+        "dedupeMs": 1.4455,
+        "streamsMs": 1927.435,
+        "writerMs": 3.1604,
+        "validateMs": 18.5271
+      }
+    }
+  ]
+}

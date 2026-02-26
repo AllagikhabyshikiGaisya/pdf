@@ -1,0 +1,48 @@
+{
+  "inputPath": "C:/Users/ALLAGI250579S/Downloads/TestPdf1(images and files mixed).pdf",
+  "outputPath": "C:\\Utsav Test project\\pdfmerger\\PDF merger\\test-output-TestPdf1-after-fixes.pdf",
+  "elapsedMs": 45107,
+  "sourceSize": 57313640,
+  "outputSize": 54062589,
+  "reductionPct": 5.672386189395753,
+  "workerCount": 7,
+  "sharpConcurrency": 1,
+  "streamMethod": "zlib-fallback",
+  "skippedImages": 164,
+  "slowTasks": 20,
+  "phaseTimes": {
+    "analysisMs": 669.0065,
+    "normalizeMs": 0.0023,
+    "free-winsMs": 6799.3467,
+    "fontsMs": 1867.74,
+    "imagesMs": 31190.1383,
+    "dedupeMs": 3093.5703,
+    "streamsMs": 2660.8368,
+    "writerMs": 0.0036,
+    "validateMs": 685.634
+  },
+  "imageTimings": {
+    "xxhashInitMs": 0.0151,
+    "prepAndHashMs": 37837.49569999991,
+    "firstDispatchLagMs": 1774.5433,
+    "workerDrainMs": 27363.57,
+    "totalMs": 30508.0115,
+    "dispatchedTasks": 101,
+    "dispatchConcurrency": 7,
+    "prepBatchSize": 12,
+    "skippedPreEncodeDedupe": false,
+    "profiledTaskCount": 0
+  },
+  "streamStats": {
+    "attempted": 673,
+    "recompressed": 0,
+    "skipped": 673,
+    "bytesBefore": 54062589,
+    "bytesAfter": 54062589,
+    "method": "zlib-fallback",
+    "qpdfAvailable": false,
+    "warnings": [
+      "stream-output-not-smaller"
+    ]
+  }
+}

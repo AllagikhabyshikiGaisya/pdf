@@ -1,4 +1,4 @@
-const { contextBridge, ipcRenderer } = require("electron");
+const { contextBridge, ipcRenderer, webUtils } = require("electron");
 const path = require("path");
 
 const pdfPath = path.join(__dirname, "node_modules/pdfjs-dist/build/pdf.mjs");
@@ -47,6 +47,14 @@ contextBridge.exposeInMainWorld("electronAPI", {
   savePdfFile: (data) => ipcRenderer.invoke("save-pdf-file", data),
   saveMultiplePdfFiles: (data) =>
     ipcRenderer.invoke("save-multiple-pdf-files", data),
+  copyTempPdfFile: (data) => ipcRenderer.invoke("copy-temp-pdf-file", data),
+  getPathForFile: (file) => {
+    try {
+      return webUtils.getPathForFile(file) || "";
+    } catch (error) {
+      return "";
+    }
+  },
 
   onMergeProgress: (callback) => {
     ipcRenderer.on("merge-progress", (event, progress) => callback(progress));
@@ -79,4 +87,12 @@ contextBridge.exposeInMainWorld("electronAPI", {
     ipcRenderer.invoke("save-rotated-pdf-file", data),
   saveRotatedPdfFolder: (data) =>
     ipcRenderer.invoke("save-rotated-pdf-folder", data),
+  compressPdfBuffer: (data) => ipcRenderer.invoke("compress-pdf-buffer", data),
+  onPdfCompressProgress: (callback) => {
+    const listener = (event, payload) => callback(payload);
+    ipcRenderer.on("pdf-compress-progress", listener);
+    return () => {
+      ipcRenderer.removeListener("pdf-compress-progress", listener);
+    };
+  },
 });

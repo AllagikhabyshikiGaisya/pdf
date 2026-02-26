@@ -1,7 +1,10 @@
 const { app, BrowserWindow, ipcMain, dialog, Menu } = require("electron");
 const path = require("path");
 const fs = require("fs");
+const os = require("os");
 const { PDFDocument } = require("pdf-lib");
+const { compressPdfBuffer } = require("./compressor");
+const { workerPool } = require("./compressor/worker-pool");
 
 // Electron hot reload - moved AFTER app import
 if (!app.isPackaged) {
@@ -59,6 +62,100 @@ if (app.isPackaged) {
 // ============= AUTO-UPDATE CONFIGURATION =============
 let mainWindow = null;
 let updateCheckInProgress = false;
+let suppressUpdateErrorUI = false;
+let activeUpdateFeed = null;
+
+const UPDATE_FEEDS = [
+  {
+    provider: "github",
+    owner: "AllagikhabyshikiGaisya",
+    repo: "PDF-merger",
+    releaseType: "release",
+  },
+  {
+    provider: "github",
+    owner: "AllagiDx",
+    repo: "PDF-merger",
+    releaseType: "release",
+  },
+];
+
+function getFeedName(feedConfig) {
+  return `${feedConfig.owner}/${feedConfig.repo}`;
+}
+
+function setActiveUpdateFeed(feedConfig) {
+  if (!autoUpdater) return;
+  activeUpdateFeed = feedConfig;
+  autoUpdater.setFeedURL(feedConfig);
+  if (log) {
+    log.info(
+      `Active update feed: ${getFeedName(feedConfig)} (${feedConfig.releaseType})`
+    );
+  }
+}
+
+async function checkForUpdatesAcrossFeeds() {
+  const errors = [];
+  let lastResult = null;
+
+  for (let i = 0; i < UPDATE_FEEDS.length; i++) {
+    const feedConfig = UPDATE_FEEDS[i];
+    const isLastFeed = i === UPDATE_FEEDS.length - 1;
+    const previousSuppressFlag = suppressUpdateErrorUI;
+
+    try {
+      log.info(
+        `Checking feed ${i + 1}/${UPDATE_FEEDS.length}: ${getFeedName(feedConfig)}`
+      );
+      setActiveUpdateFeed(feedConfig);
+
+      // Suppress UI error for fallback checks until we reach the last feed.
+      suppressUpdateErrorUI = !isLastFeed;
+
+      const result = await autoUpdater.checkForUpdates();
+      lastResult = { feedConfig, result };
+
+      const latestVersion = result?.updateInfo?.version;
+      const hasUpdate = Boolean(
+        latestVersion && latestVersion !== app.getVersion()
+      );
+
+      log.info(
+        `Feed result (${getFeedName(feedConfig)}): latest=${
+          latestVersion || "unknown"
+        }, hasUpdate=${hasUpdate}`
+      );
+
+      if (hasUpdate) {
+        return {
+          hasUpdate: true,
+          feedConfig,
+          result,
+          errors,
+        };
+      }
+    } catch (error) {
+      errors.push({ feedConfig, error });
+      log.error(
+        `Feed check failed (${getFeedName(feedConfig)}): ${error.message}`
+      );
+
+      if (isLastFeed) {
+        throw error;
+      }
+    } finally {
+      suppressUpdateErrorUI = previousSuppressFlag;
+    }
+  }
+
+  return {
+    hasUpdate: false,
+    feedConfig: lastResult ? lastResult.feedConfig : null,
+    result: lastResult ? lastResult.result : null,
+    errors,
+  };
+}
 
 // Configure auto-updater (only if available)
 if (autoUpdater) {
@@ -81,16 +178,15 @@ if (autoUpdater) {
   log.info(`Platform: ${process.platform}`);
   log.info(`Arch: ${process.arch}`);
 
-  //GitHub repository
-  const feedConfig = {
-    provider: "github",
-    owner: "AllagikhabyshikiGaisya",
-    repo: "PDF-merger",
-    releaseType: "release",
-  };
-
-  log.info("GitHub Feed Configuration:", feedConfig);
-  autoUpdater.setFeedURL(feedConfig);
+  log.info(
+    "GitHub Feed Configuration:",
+    UPDATE_FEEDS.map((feed) => ({
+      owner: feed.owner,
+      repo: feed.repo,
+      releaseType: feed.releaseType,
+    }))
+  );
+  setActiveUpdateFeed(UPDATE_FEEDS[0]);
 
   // Verify feed URL was set
   const feedURL = autoUpdater.getFeedURL();
@@ -106,6 +202,11 @@ if (autoUpdater) {
     log.info("=".repeat(60));
     log.info(`Timestamp: ${new Date().toISOString()}`);
     log.info(`Current Version: ${app.getVersion()}`);
+    log.info(
+      `Active Feed: ${
+        activeUpdateFeed ? getFeedName(activeUpdateFeed) : "Unknown"
+      }`
+    );
     log.info(`Feed URL: ${autoUpdater.getFeedURL()}`);
     log.info("Querying GitHub releases API silently...");
 
@@ -160,7 +261,6 @@ if (autoUpdater) {
     // ❌ REMOVED: Don't notify user when no update exists
     // Silent background check completed successfully
 
-    updateCheckInProgress = false;
   });
 
   autoUpdater.on("error", (err) => {
@@ -187,7 +287,7 @@ if (autoUpdater) {
     // Additional diagnostic info
     if (err.message.includes("404")) {
       log.error("⚠️ DIAGNOSIS: GitHub release not found (404)");
-      log.error("   - Check that release v2.1.3 exists in GitHub");
+      log.error("   - Check that a release exists in one of the configured repos");
       log.error("   - Verify release is published (not draft)");
       log.error("   - Confirm release assets are attached");
     } else if (err.message.includes("rate limit")) {
@@ -206,13 +306,21 @@ if (autoUpdater) {
 
     log.error("=".repeat(60) + "\n");
 
+    if (suppressUpdateErrorUI) {
+      log.warn(
+        `Suppressing update error UI while checking fallback feeds (active: ${
+          activeUpdateFeed ? getFeedName(activeUpdateFeed) : "unknown"
+        })`
+      );
+      return;
+    }
+
     sendStatusToWindow("update-error", {
       message: "アップデートエラーが発生しました",
       messageEn: "Update error occurred",
       error: err.message,
       canRetry: true,
     });
-    updateCheckInProgress = false;
   });
 
   // 4. Download progress
@@ -270,7 +378,7 @@ function sendStatusToWindow(channel, data) {
   }
 }
 
-function checkForUpdates(showNoUpdateDialog = false) {
+async function checkForUpdates(showNoUpdateDialog = false) {
   if (!app.isPackaged || !autoUpdater) {
     console.log("Auto-update not available in development mode");
     if (showNoUpdateDialog) {
@@ -297,47 +405,51 @@ function checkForUpdates(showNoUpdateDialog = false) {
 
   updateCheckInProgress = true;
 
-  autoUpdater
-    .checkForUpdates()
-    .then((result) => {
+  try {
+    const summary = await checkForUpdatesAcrossFeeds();
+    const result = summary.result;
+    const hasUpdate = Boolean(summary.hasUpdate);
+
+    if (result) {
       log.info("\n📦 UPDATE CHECK RESULT:");
+      log.info(`Feed: ${getFeedName(summary.feedConfig || UPDATE_FEEDS[0])}`);
       log.info(`Update Info:`, JSON.stringify(result.updateInfo, null, 2));
       log.info(
         `Cancellation Token: ${result.cancellationToken ? "Active" : "None"}`
       );
-
-      const hasUpdate = result.updateInfo.version !== app.getVersion();
       log.info(`Has Update: ${hasUpdate}`);
+    } else {
+      log.warn("No update response received from configured feeds");
+    }
 
-      if (showNoUpdateDialog && !hasUpdate) {
-        log.info("Showing 'no update' dialog to user");
-        dialog.showMessageBox(mainWindow, {
-          type: "info",
-          title: "No Updates",
-          message: "You are already using the latest version!",
-          buttons: ["OK"],
-        });
-      }
-    })
-    .catch((err) => {
-      log.error("\n💥 UPDATE CHECK FAILED:");
-      log.error(`Error: ${err.message}`);
-      log.error(`Stack: ${err.stack}`);
-      log.error(`Code: ${err.code || "N/A"}`);
+    if (showNoUpdateDialog && !hasUpdate) {
+      log.info("Showing 'no update' dialog to user");
+      dialog.showMessageBox(mainWindow, {
+        type: "info",
+        title: "No Updates",
+        message: "You are already using the latest version!",
+        buttons: ["OK"],
+      });
+    }
+  } catch (err) {
+    log.error("\n💥 UPDATE CHECK FAILED:");
+    log.error(`Error: ${err.message}`);
+    log.error(`Stack: ${err.stack}`);
+    log.error(`Code: ${err.code || "N/A"}`);
 
-      updateCheckInProgress = false;
-
-      if (showNoUpdateDialog) {
-        log.error("Showing error dialog to user");
-        dialog.showMessageBox(mainWindow, {
-          type: "error",
-          title: "Update Check Failed",
-          message: "Could not check for updates",
-          detail: `${err.message}\n\nCheck logs for details.`,
-          buttons: ["OK"],
-        });
-      }
-    });
+    if (showNoUpdateDialog) {
+      log.error("Showing error dialog to user");
+      dialog.showMessageBox(mainWindow, {
+        type: "error",
+        title: "Update Check Failed",
+        message: "Could not check for updates",
+        detail: `${err.message}\n\nCheck logs for details.`,
+        buttons: ["OK"],
+      });
+    }
+  } finally {
+    updateCheckInProgress = false;
+  }
 }
 
 // ============= MENU =============
@@ -447,9 +559,27 @@ function createWindow() {
   // createMenu();
 }
 
-app.whenReady().then(() => {
+app.whenReady().then(async () => {
+  try {
+    await workerPool.initialize();
+  } catch (error) {
+    console.error("worker-pool initialization failed:", error);
+  }
   createWindow();
   enableLiveReload();
+});
+
+app.on("before-quit", async () => {
+  try {
+    await workerPool.destroy();
+  } catch (error) {
+    console.error("worker-pool destroy failed:", error);
+  }
+  try {
+    await cleanupCompressionTempFiles();
+  } catch (error) {
+    console.error("temp-file cleanup failed:", error);
+  }
 });
 
 app.on("window-all-closed", () => {
@@ -476,36 +606,45 @@ ipcMain.handle("check-for-updates", async () => {
     };
   }
 
-  return new Promise((resolve) => {
-    const timeout = setTimeout(() => {
-      resolve({
-        available: false,
-        error: "Update check timeout",
-        currentVersion: app.getVersion(),
-      });
-    }, 10000);
+  if (updateCheckInProgress) {
+    return {
+      available: false,
+      message: "Update check already in progress",
+      currentVersion: app.getVersion(),
+    };
+  }
 
-    autoUpdater
-      .checkForUpdates()
-      .then((result) => {
-        clearTimeout(timeout);
-        const updateAvailable = result.updateInfo.version !== app.getVersion();
-        resolve({
-          available: updateAvailable,
-          currentVersion: app.getVersion(),
-          latestVersion: result.updateInfo.version,
-          releaseDate: result.updateInfo.releaseDate,
-        });
-      })
-      .catch((error) => {
-        clearTimeout(timeout);
-        resolve({
-          available: false,
-          error: error.message,
-          currentVersion: app.getVersion(),
-        });
-      });
-  });
+  updateCheckInProgress = true;
+
+  try {
+    const timeoutMs = 20000;
+    const timeoutPromise = new Promise((_, reject) => {
+      setTimeout(() => reject(new Error("Update check timeout")), timeoutMs);
+    });
+
+    const summary = await Promise.race([
+      checkForUpdatesAcrossFeeds(),
+      timeoutPromise,
+    ]);
+
+    const latestVersion = summary?.result?.updateInfo?.version || app.getVersion();
+
+    return {
+      available: Boolean(summary?.hasUpdate),
+      currentVersion: app.getVersion(),
+      latestVersion,
+      releaseDate: summary?.result?.updateInfo?.releaseDate || null,
+      source: summary?.feedConfig ? getFeedName(summary.feedConfig) : null,
+    };
+  } catch (error) {
+    return {
+      available: false,
+      error: error.message,
+      currentVersion: app.getVersion(),
+    };
+  } finally {
+    updateCheckInProgress = false;
+  }
 });
 
 // Get current version
@@ -1183,6 +1322,134 @@ function ensureUniqueFilePath(targetPath) {
   return candidate;
 }
 
+function buildTimestampPrefix(date = new Date()) {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  const hour = String(date.getHours()).padStart(2, "0");
+  const minute = String(date.getMinutes()).padStart(2, "0");
+  return `${year}${month}${day}_${hour}${minute}`;
+}
+
+function normalizeFolderName(folderName, fallbackName) {
+  const raw = (folderName || fallbackName || "folder").trim();
+  const safe = raw.replace(/[<>:"/\\|?*\x00-\x1F]/g, "_");
+  return safe || fallbackName || "folder";
+}
+
+function ensureUniqueDirectoryPath(targetPath) {
+  let candidate = targetPath;
+  let counter = 1;
+
+  while (fs.existsSync(candidate)) {
+    const stats = fs.statSync(candidate);
+    if (stats.isDirectory()) {
+      candidate = `${targetPath}_${counter}`;
+      counter += 1;
+      continue;
+    }
+    throw new Error(`Path already exists as a file: ${candidate}`);
+  }
+
+  return candidate;
+}
+
+const compressionTempFiles = new Set();
+
+function getCompressionTempRoot() {
+  const dir = path.join(os.tmpdir(), "pdf-merger-compressor-temp");
+  if (!fs.existsSync(dir)) {
+    fs.mkdirSync(dir, { recursive: true });
+  }
+  return dir;
+}
+
+async function writeCompressionTempFile(buffer, requestId = "") {
+  const safeRequestId = String(requestId || "compress").replace(/[^a-zA-Z0-9_-]/g, "");
+  const tempName = `pdf_${safeRequestId}_${Date.now()}_${Math.random()
+    .toString(36)
+    .slice(2, 10)}.pdf`;
+  const tempPath = path.join(getCompressionTempRoot(), tempName);
+  await fs.promises.writeFile(tempPath, buffer);
+  compressionTempFiles.add(tempPath);
+  return tempPath;
+}
+
+async function cleanupCompressionTempFiles() {
+  const paths = [...compressionTempFiles];
+  compressionTempFiles.clear();
+  await Promise.all(
+    paths.map(async (filePath) => {
+      try {
+        await fs.promises.unlink(filePath);
+      } catch (error) {
+        // Ignore files already deleted.
+      }
+    })
+  );
+}
+
+async function copyTempPdfToDestination(tempFilePath, destinationPath) {
+  if (!tempFilePath || typeof tempFilePath !== "string") {
+    throw new Error("Invalid temp file path");
+  }
+  await fs.promises.copyFile(tempFilePath, destinationPath);
+  try {
+    await fs.promises.unlink(tempFilePath);
+  } catch (error) {
+    // Ignore unlink failures.
+  }
+  compressionTempFiles.delete(tempFilePath);
+}
+
+async function payloadToSourceBuffer(payload) {
+  if (!payload || typeof payload !== "object") {
+    throw new Error("No compression payload provided");
+  }
+
+  const singlePath =
+    typeof payload.sourcePath === "string" && payload.sourcePath.trim()
+      ? payload.sourcePath.trim()
+      : null;
+  const sourcePaths = Array.isArray(payload.sourcePaths)
+    ? payload.sourcePaths.filter((p) => typeof p === "string" && p.trim())
+    : [];
+  const mergeInputs = payload.mergeInputs === true;
+
+  if (singlePath) {
+    return fs.promises.readFile(singlePath);
+  }
+
+  if (mergeInputs && sourcePaths.length > 0) {
+    if (sourcePaths.length === 1) {
+      return fs.promises.readFile(sourcePaths[0]);
+    }
+
+    const mergedPdf = await PDFDocument.create();
+    for (const sourcePath of sourcePaths) {
+      const inputBytes = await fs.promises.readFile(sourcePath);
+      const inputDoc = await PDFDocument.load(inputBytes, {
+        ignoreEncryption: true,
+        updateMetadata: false,
+        throwOnInvalidObject: false,
+      });
+      const copiedPages = await mergedPdf.copyPages(inputDoc, inputDoc.getPageIndices());
+      for (const page of copiedPages) {
+        mergedPdf.addPage(page);
+      }
+    }
+
+    const mergedBytes = await mergedPdf.save({
+      useObjectStreams: false,
+      addDefaultPage: false,
+      objectsPerTick: 120,
+    });
+    return Buffer.from(mergedBytes.buffer, mergedBytes.byteOffset, mergedBytes.byteLength);
+  }
+
+  throw new Error("No source path provided for compression");
+}
+
 function payloadToBuffer(payload) {
   if (!payload) {
     throw new Error("No data payload provided");
@@ -1217,6 +1484,96 @@ function payloadToBuffer(payload) {
   throw new Error("No file data provided");
 }
 
+ipcMain.handle("compress-pdf-buffer", async (event, payload = {}) => {
+  const requestId = String(payload?.requestId || "");
+  try {
+    const sourceBuffer = await payloadToSourceBuffer(payload);
+    const options = payload?.options && typeof payload.options === "object"
+      ? payload.options
+      : {};
+
+    const result = await compressPdfBuffer(sourceBuffer, {
+      ...options,
+      enableDeepValidation:
+        typeof options.enableDeepValidation === "boolean"
+          ? options.enableDeepValidation
+          : !app.isPackaged,
+      profileImageTasks:
+        typeof options.profileImageTasks === "boolean"
+          ? options.profileImageTasks
+          : !app.isPackaged,
+      profileImageTaskTopN: Number(options.profileImageTaskTopN) || 8,
+      onProgress: (progress) => {
+        if (!event?.sender || event.sender.isDestroyed?.()) return;
+        event.sender.send("pdf-compress-progress", {
+          requestId,
+          ...progress,
+        });
+      },
+    });
+
+    const sourceSize = Number(result?.stats?.sourceSize) || sourceBuffer.length;
+    const outputSize = Number(result?.stats?.outputSize) || result.buffer.length;
+    const reductionPct =
+      sourceSize > 0 ? ((sourceSize - outputSize) / sourceSize) * 100 : 0;
+    const phaseTimes = result?.stats?.phaseTimes || {};
+    const imagePhaseStats = result?.stats?.phases?.images || null;
+    const imagePhaseTimings = imagePhaseStats?.timings || null;
+    const streamPhaseStats = result?.stats?.phases?.streams || null;
+    const compressionProfile = result?.stats?.compressionProfile || null;
+    const streamPolicy = result?.stats?.streamPolicy || null;
+    const workerCount = Number(imagePhaseStats?.workerCount) || 0;
+    const sharpConcurrency = Number(imagePhaseStats?.sharpConcurrency) || 1;
+    const streamMethod =
+      streamPhaseStats?.method || result?.stats?.streamMethod || "zlib-fallback";
+    const skippedImages = Number(imagePhaseStats?.skippedImages) || 0;
+    const slowTasks = Number(imagePhaseStats?.slowTasks) || 0;
+
+    console.log(
+      "[compressor] run-summary",
+      JSON.stringify({
+        requestId,
+        elapsedMs: Number(result?.stats?.elapsedMs) || 0,
+        sourceSize,
+        outputSize,
+        reductionPct: Number(reductionPct.toFixed(3)),
+        workerCount,
+        sharpConcurrency,
+        streamMethod,
+        skippedImages,
+        slowTasks,
+        mode: compressionProfile?.enabled ? "scanned-fast-path" : "full-pipeline",
+        profile: compressionProfile,
+        streamPolicy,
+      })
+    );
+    console.log("[compressor] run-phase-times", JSON.stringify(phaseTimes));
+    if (imagePhaseTimings) {
+      console.log(
+        "[compressor] run-image-phase",
+        JSON.stringify(imagePhaseTimings)
+      );
+    }
+
+    const tempFilePath = await writeCompressionTempFile(result.buffer, requestId);
+
+    return {
+      success: true,
+      requestId,
+      size: result.buffer.length,
+      tempFilePath,
+      stats: result.stats,
+    };
+  } catch (err) {
+    console.error("compress-pdf-buffer error:", err);
+    return {
+      success: false,
+      requestId,
+      message: err.message || String(err),
+    };
+  }
+});
+
 ipcMain.handle("save-pdf-file", async (event, payload = {}) => {
   try {
     const suggestedName = normalizePdfFileName(
@@ -1233,12 +1590,16 @@ ipcMain.handle("save-pdf-file", async (event, payload = {}) => {
       return { success: false, message: "canceled" };
     }
 
-    const buffer = payloadToBuffer(payload);
-    await writeValidatedPdf(
-      filePath,
-      buffer,
-      `save-pdf-file (${suggestedName || "compressed.pdf"})`
-    );
+    if (typeof payload.tempFilePath === "string" && payload.tempFilePath.trim()) {
+      await copyTempPdfToDestination(payload.tempFilePath, filePath);
+    } else {
+      const buffer = payloadToBuffer(payload);
+      await writeValidatedPdf(
+        filePath,
+        buffer,
+        `save-pdf-file (${suggestedName || "compressed.pdf"})`
+      );
+    }
 
     console.log(`✅ Saved compressed PDF: ${filePath}`);
     return { success: true, path: filePath };
@@ -1256,17 +1617,33 @@ ipcMain.handle("save-multiple-pdf-files", async (event, payload = {}) => {
       return { success: false, message: "No files to save" };
     }
 
-    const { canceled, filePaths } = await dialog.showOpenDialog({
-      title: "Select Folder to Save Compressed PDFs",
-      properties: ["openDirectory", "createDirectory"],
-      buttonLabel: "Save Here",
+    const defaultFolderName = normalizeFolderName(
+      `${buildTimestampPrefix()}_個別圧縮フォルダ`,
+      `${buildTimestampPrefix()}_個別圧縮フォルダ`
+    );
+    const defaultFolderPath = path.join(app.getPath("downloads"), defaultFolderName);
+
+    const { canceled, filePath } = await dialog.showSaveDialog({
+      title: "圧縮ファイル保存フォルダを選択",
+      defaultPath: defaultFolderPath,
+      buttonLabel: "この場所に保存",
     });
 
-    if (canceled || !filePaths || filePaths.length === 0) {
+    if (canceled || !filePath) {
       return { success: false, message: "canceled" };
     }
 
-    const selectedFolder = filePaths[0];
+    let targetFolder = filePath;
+    if (fs.existsSync(targetFolder)) {
+      const existingStat = fs.statSync(targetFolder);
+      if (!existingStat.isDirectory()) {
+        throw new Error("Selected path is an existing file");
+      }
+      // Avoid mixing outputs into an existing directory by creating a unique sibling folder.
+      targetFolder = ensureUniqueDirectoryPath(targetFolder);
+    }
+    await fs.promises.mkdir(targetFolder, { recursive: true });
+
     const savedPaths = [];
 
     // Save all files
@@ -1277,24 +1654,47 @@ ipcMain.handle("save-multiple-pdf-files", async (event, payload = {}) => {
         `compressed_${i + 1}.pdf`
       );
       const targetPath = ensureUniqueFilePath(
-        path.join(selectedFolder, suggestedName)
+        path.join(targetFolder, suggestedName)
       );
-      const buffer = payloadToBuffer(file);
-      await writeValidatedPdf(
-        targetPath,
-        buffer,
-        `save-multiple-pdf-files (${suggestedName})`
-      );
+      if (typeof file?.tempFilePath === "string" && file.tempFilePath.trim()) {
+        await copyTempPdfToDestination(file.tempFilePath, targetPath);
+      } else {
+        const buffer = payloadToBuffer(file);
+        await writeValidatedPdf(
+          targetPath,
+          buffer,
+          `save-multiple-pdf-files (${suggestedName})`
+        );
+      }
       savedPaths.push(targetPath);
     }
 
     console.log(
-      `✅ Saved ${savedPaths.length} compressed PDFs to: ${selectedFolder}`
+      `✅ Saved ${savedPaths.length} compressed PDFs to: ${targetFolder}`
     );
-    return { success: true, path: selectedFolder, files: savedPaths };
+    return { success: true, path: targetFolder, files: savedPaths };
   } catch (err) {
     console.error("save-multiple-pdf-files error:", err);
     return { success: false, message: err.message || String(err) };
+  }
+});
+
+ipcMain.handle("copy-temp-pdf-file", async (event, payload = {}) => {
+  try {
+    const tempFilePath =
+      typeof payload.tempFilePath === "string" ? payload.tempFilePath.trim() : "";
+    const destinationPath =
+      typeof payload.destinationPath === "string" ? payload.destinationPath.trim() : "";
+
+    if (!tempFilePath || !destinationPath) {
+      return { success: false, message: "tempFilePath and destinationPath are required" };
+    }
+
+    await copyTempPdfToDestination(tempFilePath, destinationPath);
+    return { success: true, path: destinationPath };
+  } catch (error) {
+    console.error("copy-temp-pdf-file error:", error);
+    return { success: false, message: error.message || String(error) };
   }
 });
 // ============= PDF ROTATE SAVE HANDLERS =============

@@ -1,6 +1,6 @@
 {
   "name": "pdf-merger-electron",
-  "version": "2.2.0",
+  "version": "2.2.1",
   "description": "Local PDF + Image merger (Electron) - modern UI, optimized binary transfer",
   "main": "main.js",
   "author": {
@@ -125,10 +125,14 @@
     }
   },
   "dependencies": {
+    "@gfx/zopfli": "^1.0.15",
     "electron-log": "^5.4.3",
     "electron-updater": "^6.6.2",
+    "fontkit": "^2.0.4",
     "pdf-lib": "^1.17.1",
-    "pdfjs-dist": "^5.4.394"
+    "pdfjs-dist": "^5.4.394",
+    "sharp": "^0.34.5",
+    "xxhash-wasm": "^1.1.0"
   },
   "devDependencies": {
     "archiver": "^7.0.1",
